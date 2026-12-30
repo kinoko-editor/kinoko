@@ -293,14 +293,14 @@ window.addEventListener("keydown", event => {
     host.postMessage({ key: event.shiftKey ? "Shift+KeyS" : "KeyS" })
     return
   }
-  // 編集ライブラリ内蔵の検索画面は使わず、本体の検索・置換画面を開く。
+  // 編集ライブラリ内蔵の検索画面は使わず、本体の画面を開く。
   if (event.code === "F3" || event.ctrlKey && event.code === "KeyG") {
     event.preventDefault()
     event.stopImmediatePropagation()
     return
   }
   if (event.shiftKey) return
-  if (event.ctrlKey && !event.altKey && ["KeyF", "KeyH"].includes(event.code)) {
+  if (event.ctrlKey && !event.altKey && ["KeyF", "KeyH", "KeyP"].includes(event.code)) {
     event.preventDefault()
     event.stopImmediatePropagation()
     host.postMessage({ key: event.code })

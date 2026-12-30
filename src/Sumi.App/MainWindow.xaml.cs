@@ -160,6 +160,7 @@ public partial class MainWindow : Window
                 case "KeyO": OpenDocument(this, new RoutedEventArgs()); break;
                 case "KeyF": ShowSearch(false); break;
                 case "KeyH": ShowSearch(true); break;
+                case "KeyP": PrintDocument(this, new RoutedEventArgs()); break;
                 case "KeyS": SaveDocument(this, new RoutedEventArgs()); break;
                 case "Shift+KeyS": SaveDocumentAs(this, new RoutedEventArgs()); break;
                 case "Tab": NextTab(this, new RoutedEventArgs()); break;
@@ -272,6 +273,15 @@ public partial class MainWindow : Window
         }
     }
 
+    // 未保存の変更を含む現在の内容を、配色にかかわらず白背景で出力する。
+    private void PrintDocument(object sender, RoutedEventArgs e)
+    {
+        if (_composing || Tabs.SelectedItem is not DocumentTab tab) return;
+        string source = tab.Source;
+        var directory = Path.GetDirectoryName(tab.FilePath);
+        new PrintDialog(this, tab.Document.Name, directory, layout => MarkdownPreview.Render(source, directory, print: layout)).ShowDialog();
+    }
+
     private void NewTab(object sender, RoutedEventArgs e)
     {
         AddTab(_model.CreateTab());
@@ -352,6 +362,7 @@ public partial class MainWindow : Window
             case Key.S: SaveDocument(sender, e); break;
             case Key.F: ShowSearch(false); break;
             case Key.H: ShowSearch(true); break;
+            case Key.P: PrintDocument(sender, e); break;
             case Key.N: NewTab(sender, e); break;
             case Key.W: CloseTab(sender, e); break;
             case Key.Tab: NextTab(sender, e); break;

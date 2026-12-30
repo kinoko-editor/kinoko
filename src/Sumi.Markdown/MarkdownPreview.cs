@@ -9,6 +9,9 @@ using Markdig.Syntax.Inlines;
 
 namespace Sumi.Markdown;
 
+/// <summary>印刷とPDF出力の用紙設定。</summary>
+public sealed record PrintLayout(bool Landscape, bool PageNumbers);
+
 public static class MarkdownPreview
 {
     private const int MaxImageBytes = 20 * 1024 * 1024;
@@ -21,7 +24,8 @@ public static class MarkdownPreview
         .UseFootnotes()
         .Build();
 
-    public static string Render(string source, string? directory = null, bool dark = false, bool includeLines = false)
+    public static string Render(string source, string? directory = null, bool dark = false, bool includeLines = false,
+        PrintLayout? print = null)
     {
         var document = Markdig.Markdown.Parse(source, Pipeline);
         if (includeLines) AddLines(document, source);
@@ -39,14 +43,23 @@ public static class MarkdownPreview
             body{ {{colors}};font:16px/1.9 "Yu Gothic UI",sans-serif;margin:0 auto;max-width:780px;padding:24px 32px 45vh;overflow-wrap:anywhere}
             h1,h2,h3,h4,h5,h6{line-height:1.4;margin:1.5em 0 .65em}
             h1:first-child{margin-top:0;border-bottom:1px solid #839b994a;padding-bottom:12px}
-            pre,code,th,blockquote{background:#80ada51c}pre{overflow:auto;padding:16px;border-radius:6px}
+            pre,code,th,blockquote{background:#80ada51c}pre{overflow:auto;padding:16px;border-radius:6px}pre code{background:none}
             blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:1px 16px}
             table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #80999788;padding:6px 14px}
             ::highlight(sumi-match){background:#ffe27a;color:#172f36}::highlight(sumi-current){background:#ff9f45;color:#172f36}
             img{max-width:100%}a,.link{color:var(--accent);text-decoration:underline}
+            {{(print is null ? "" : GetPrintStyle(print))}}
             </style></head><body>{{writer}}</body></html>
             """;
     }
+
+    private static string GetPrintStyle(PrintLayout layout) => $$"""
+        @page{size:A4 {{(layout.Landscape ? "landscape" : "portrait")}};margin:16mm;{{(layout.PageNumbers ? "@bottom-center{content:counter(page);font:12px sans-serif;color:#172f36}" : "")}}}
+        body{max-width:none;padding:0;font-size:14px;line-height:1.7}
+        pre{overflow:visible;white-space:pre-wrap;box-decoration-break:clone}
+        table{display:table}
+        h1,h2,h3,h4,h5,h6{break-after:avoid}tr,img{break-inside:avoid}img{max-height:250mm}
+        """;
 
     // モード切替時の位置合わせに使う。脚注は末尾へ移動して表示されるため除く。
     private static void AddLines(MarkdownDocument document, string source)

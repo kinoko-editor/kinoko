@@ -142,7 +142,7 @@
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE792;" />
                         </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem FontSize="12" Header="印刷 / PDF…" InputGestureText="Ctrl+P" IsEnabled="False">
+                    <MenuItem FontSize="12" Header="印刷 / PDF…" InputGestureText="Ctrl+P" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="PrintDocument">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE749;" />
                         </MenuItem.Icon>
