@@ -42,6 +42,7 @@ public static class MarkdownPreview
             pre,code,th,blockquote{background:#80ada51c}pre{overflow:auto;padding:16px;border-radius:6px}
             blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:1px 16px}
             table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #80999788;padding:6px 14px}
+            ::highlight(sumi-match){background:#ffe27a;color:#172f36}::highlight(sumi-current){background:#ff9f45;color:#172f36}
             img{max-width:100%}a,.link{color:var(--accent);text-decoration:underline}
             </style></head><body>{{writer}}</body></html>
             """;
@@ -56,8 +57,9 @@ public static class MarkdownPreview
             int end = Math.Min(block.Span.End + 1, source.Length);
             int lines = source.AsSpan(block.Span.Start, end - block.Span.Start).TrimEnd("\r\n").Count('\n') + 1;
             var attributes = block.GetAttributes();
-            attributes.AddProperty("data-line", block.Line.ToString(CultureInfo.InvariantCulture));
-            attributes.AddProperty("data-end", (block.Line + lines).ToString(CultureInfo.InvariantCulture));
+            int line = MarkdownOutline.GetLine(block, source);
+            attributes.AddProperty("data-line", line.ToString(CultureInfo.InvariantCulture));
+            attributes.AddProperty("data-end", (line + lines).ToString(CultureInfo.InvariantCulture));
         }
     }
 

@@ -6,6 +6,7 @@ import { Markdown } from "@tiptap/markdown"
 import { Plugin, Selection, TextSelection } from "@tiptap/pm/state"
 import { isolateHistory } from "@codemirror/commands"
 import { ordered } from "./position.js"
+import { textChanges } from "./text-changes.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
@@ -135,11 +136,13 @@ const editor = new Editor({
            next.at(-1 - right).eq(blocks.at(-1 - right).node)) right++
     if (left === next.length && left === blocks.length) return
     const changed = next.slice(left, next.length - right)
-    const replacement = changed.map(node => ({
+    // 数が同じなら対応するブロックを比べ、間にある未変更の原文と空行を保つ。
+    const previous = blocks.length - right - left === changed.length ? blocks.slice(left, blocks.length - right) : []
+    const replacement = changed.map((node, i) => previous[i]?.node.eq(node) ? previous[i] : {
       node,
       raw: serializeBlock(node),
-      gap: "\n\n"
-    }))
+      gap: previous[i]?.gap || "\n\n"
+    })
     const head = blocks.slice(0, left)
     const tail = blocks.slice(blocks.length - right)
     if (head.length && replacement.length && !head.at(-1).gap) head.at(-1).gap = "\n\n"
@@ -428,14 +431,45 @@ export function format(action, text) {
 }
 
 export function updateSource(view, text, composing = false) {
-  const old = view.state.doc.toString()
-  if (text === old) return
-  let start = 0
-  let end = 0
-  while (old[start] === text[start]) start++
-  while (end < Math.min(old.length, text.length) - start && old.at(-1-end) === text.at(-1-end)) end++
-  view.dispatch({
-    changes: { from: start, to: old.length - end, insert: text.slice(start, text.length - end) },
-    annotations: composing ? [] : isolateHistory.of("full")
+  const changes = textChanges(view.state.doc.toString(), text)
+  if (changes.length) view.dispatch({ changes, annotations: composing ? [] : isolateHistory.of("full") })
+}
+
+export function richDocument() { return editor.state.doc }
+
+// 文字以外の要素も1文字として数え、検索結果の位置をそのまま文書の位置に対応させる。
+export function richSegments() {
+  const segments = []
+  editor.state.doc.descendants((node, position) => {
+    if (node.type.name === "protectedBlock") segments.push({ position, text: node.attrs.raw, isProtected: true })
+    if (!node.isTextblock) return true
+    const text = node.textBetween(0, node.content.size, "", leaf => leaf.type.name === "hardBreak" ? "\n" : "\uFFFC")
+    segments.push({ position, text, isProtected: false })
+    return false
   })
+  return segments
+}
+
+export function richRange({ position, isProtected }, start, length) {
+  const range = document.createRange()
+  if (isProtected) {
+    const text = editor.view.nodeDOM(position).firstChild
+    range.setStart(text, start)
+    range.setEnd(text, start + length)
+    return range
+  }
+  const from = editor.view.domAtPos(position + 1 + start, 1)
+  const to = editor.view.domAtPos(position + 1 + start + length, -1)
+  range.setStart(from.node, from.offset)
+  range.setEnd(to.node, to.offset)
+  return range
+}
+
+export function replaceRich(segments, edits) {
+  const { tr } = editor.state
+  for (const { segment, start, length, text } of edits.toReversed()) {
+    const from = segments[segment].position + 1 + start
+    tr.insertText(text, from, from + length)
+  }
+  editor.view.dispatch(tr)
 }

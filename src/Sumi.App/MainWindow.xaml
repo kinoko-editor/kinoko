@@ -189,12 +189,12 @@
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE8DB;" />
                         </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem FontSize="12" Header="検索" InputGestureText="Ctrl+F" IsEnabled="False">
+                    <MenuItem FontSize="12" Header="検索" InputGestureText="Ctrl+F" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="OpenSearch">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE721;" />
                         </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem FontSize="12" Header="置換" InputGestureText="Ctrl+H" IsEnabled="False">
+                    <MenuItem FontSize="12" Header="置換" InputGestureText="Ctrl+H" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="OpenReplace">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE8AB;" />
                         </MenuItem.Icon>
@@ -352,13 +352,10 @@
                             </ControlTemplate>
                         </ComboBox.Template>
                     </ComboBox>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsEnabled="False">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsEnabled="{Binding HasItems, ElementName=Tabs}">
                         <Border Style="{StaticResource Divider}" />
-                        <TextBox Opacity="{DynamicResource DisabledOpacity}" VerticalContentAlignment="Center" Text="検索　Ctrl+F" Width="130" Margin="4,2" Padding="8,3" />
-                        <Button Content="↑" AutomationProperties.Name="前の一致" />
-                        <Button Content="↓" AutomationProperties.Name="次の一致" />
-                        <Button Content="置換" />
-
+                        <Button Content="検索　Ctrl+F" Width="130" Click="OpenSearch" Background="{DynamicResource Paper}" ToolTip="検索 (Ctrl+F)" AutomationProperties.Name="検索" />
+                        <Button Content="置換" Click="OpenReplace" ToolTip="置換 (Ctrl+H)" />
                     </StackPanel>
                     <Menu ItemContainerStyle="{StaticResource MenuHeader}" Background="{DynamicResource MenuSurface}" x:Name="Overflow" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center">
                         <MenuItem Header="その他">
@@ -540,6 +537,38 @@
             <Button Grid.Column="2" x:Name="FollowingTabs" Visibility="Collapsed" Content="▶" Click="ScrollTabs" PreviewMouseRightButtonUp="ListTabs" AutomationProperties.Name="右へスクロール" ToolTip="右へ移動（右クリックでタブ一覧）" />
             <Button Grid.Column="3" Content="＋" Click="NewTab" ToolTip="新規作成 (Ctrl+N)" AutomationProperties.Name="新規作成" />
         </Grid>
+        <Border x:Name="SearchPanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Muted}" BorderThickness="0,0,0,1" Padding="12,4" PreviewKeyDown="OnSearchKey">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="250" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="検索" VerticalAlignment="Center" Margin="0,0,14,0" />
+                <TextBox x:Name="SearchBox" Grid.Column="1" Margin="0,2" Padding="6,4" VerticalContentAlignment="Center" AutomationProperties.Name="検索する文字列" />
+                <WrapPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock x:Name="SearchStatus" MinWidth="64" Margin="10,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    <Button Content="↑" Click="PreviousMatch" ToolTip="前の一致 (Shift+Enter)" AutomationProperties.Name="前の一致" />
+                    <Button Content="↓" Click="NextMatch" ToolTip="次の一致 (Enter)" AutomationProperties.Name="次の一致" />
+                    <CheckBox x:Name="MatchCase" Content="Aa" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" ToolTip="大文字と小文字を区別する" AutomationProperties.Name="大文字と小文字を区別する" />
+                    <CheckBox x:Name="UseRegex" Content="正規表現" Margin="6,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" />
+                    <CheckBox x:Name="ReplaceToggle" Content="置換欄" Margin="6,0" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" ToolTip="置換欄を表示する" />
+                </WrapPanel>
+                <Button Grid.Column="3" VerticalAlignment="Top" Content="×" Click="CloseSearch" ToolTip="閉じる (Esc)" AutomationProperties.Name="検索を閉じる" />
+                <TextBlock Grid.Row="1" Text="置換後" VerticalAlignment="Center" Margin="0,0,14,0" Visibility="{Binding IsChecked, ElementName=ReplaceToggle, Converter={StaticResource VisibleIf}}" />
+                <TextBox x:Name="ReplaceBox" Grid.Row="1" Grid.Column="1" Margin="0,2" Padding="6,4" VerticalContentAlignment="Center" ToolTip="空欄の場合は削除" AutomationProperties.Name="置換後の文字列" Visibility="{Binding IsChecked, ElementName=ReplaceToggle, Converter={StaticResource VisibleIf}}" />
+                <WrapPanel Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Margin="8,0" Visibility="{Binding IsChecked, ElementName=ReplaceToggle, Converter={StaticResource VisibleIf}}">
+                    <Button x:Name="ReplaceOne" Content="置換" IsEnabled="False" Click="ReplaceCurrent" Background="{DynamicResource Paper}" />
+                    <Button x:Name="ReplaceAll" Content="すべて置換" IsEnabled="False" Click="ReplaceEvery" Background="{DynamicResource Paper}" />
+                    <TextBlock x:Name="ReplaceStatus" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" />
+                </WrapPanel>
+            </Grid>
+        </Border>
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -558,8 +587,49 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
-            <Border x:Name="OutlinePane" Grid.RowSpan="2" HorizontalAlignment="Left" Panel.ZIndex="1" Background="{DynamicResource Panel}" Width="216" Padding="16" Visibility="{Binding IsChecked, ElementName=Outline, Converter={StaticResource VisibleIf}}">
-                <TextBlock Text="目次" FontWeight="SemiBold" />
+            <Border x:Name="OutlinePane" Grid.RowSpan="2" HorizontalAlignment="Left" Panel.ZIndex="1" Background="{DynamicResource Panel}" Width="216" Padding="8,16" Visibility="{Binding IsChecked, ElementName=Outline, Converter={StaticResource VisibleIf}}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="目次" FontWeight="SemiBold" Margin="8,0,0,8" />
+                    <TextBlock x:Name="NoHeadings" DockPanel.Dock="Top" Text="見出しがありません" Margin="8,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed" />
+                    <ListBox x:Name="Headings" Background="Transparent" BorderThickness="0" PreviewKeyDown="OnHeadingKey" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="目次">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnHeadingClick" />
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Surface" Background="Transparent" BorderThickness="3,0,0,0" BorderBrush="Transparent" Padding="6,5">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                </Trigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Hover}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource HoverInk}" />
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Hover}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource HoverInk}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Text}" Margin="{Binding Indent}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
             </Border>
             <TextBlock Grid.Row="1" Grid.Column="1" Text="新規作成（Ctrl+N）で文書を作成できます" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}">
                 <TextBlock.Style>

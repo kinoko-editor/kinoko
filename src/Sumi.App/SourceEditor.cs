@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace Sumi.App;
 
-internal sealed class SourceEditor : WebView2
+internal sealed class SourceEditor : WebView2, ISearchSurface
 {
     private const string Page = "https://source.invalid/index.html";
     private const string Script = "https://source.invalid/source.js";
@@ -22,6 +22,9 @@ internal sealed class SourceEditor : WebView2
         .dark .cm-gutters{background:#243237;color:#bed0d4}
         .dark .cm-cursor{border-left-color:white}
         [hidden]{display:none!important}
+        ::highlight(sumi-match){background:#ffe27a;color:#172f36}::highlight(sumi-current){background:#ff9f45;color:#172f36}
+        .sumi-match{background:#ffe27a;color:#172f36}.sumi-current{background:#ff9f45;color:#172f36}
+        .sumi-match *,.sumi-current *{color:inherit}
         dialog{color:inherit;background:inherit;border:1px solid #839b99;border-radius:9px;padding:22px}
         dialog::backdrop{background:#152f3545}dialog input{display:block;margin:4px 0 16px;width:310px}
         dialog input,dialog button{font:inherit;padding:6px}
@@ -138,6 +141,21 @@ internal sealed class SourceEditor : WebView2
             ? (data.GetProperty("id").GetGuid(), data.GetProperty("line").GetDouble())
             : null;
     }
+
+    public async Task<SearchContent?> ReadSearchAsync() =>
+        SearchJson.Read<SearchContent>(await CoreWebView2.ExecuteScriptAsync("window.sumiSearch.read()"));
+
+    public async Task<bool> MarkSearchAsync(IReadOnlyList<SearchRange> ranges, int index, bool scroll) =>
+        await CoreWebView2.ExecuteScriptAsync(
+            $"window.sumiSearch.mark({SearchJson.Write(ranges)}, {index}, {SearchJson.Write(scroll)})") == "true";
+
+    public async Task<bool> ReplaceAsync(IReadOnlyList<SearchEdit> edits) =>
+        await CoreWebView2.ExecuteScriptAsync($"window.sumiSearch.replace({SearchJson.Write(edits)})") == "true";
+
+    public Task LeaveSearchAsync(SearchRange? range) =>
+        CoreWebView2.ExecuteScriptAsync($"window.sumiSearch.leave({SearchJson.Write(range)})");
+
+    public Task GoToLineAsync(int line) => CoreWebView2.ExecuteScriptAsync($"window.sumiGo({line})");
 
     public void ReleaseTab(DocumentTab tab)
     {

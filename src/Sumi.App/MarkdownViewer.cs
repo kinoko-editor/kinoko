@@ -6,10 +6,11 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace Sumi.App;
 
-internal sealed class MarkdownViewer : WebView2
+internal sealed class MarkdownViewer : WebView2, ISearchSurface
 {
     private const string Page = "https://preview.invalid/document";
-    private static readonly string PositionScript = ReadPositionScript();
+    private static readonly string PositionScript = ReadScript("Sumi.Position.js") + AnchorScript;
+    private static readonly string SearchScript = ReadScript("Sumi.DomSearch.js");
     private byte[] _page = [];
     private string _address = Page;
     private int _request;
@@ -27,17 +28,19 @@ internal sealed class MarkdownViewer : WebView2
         };
     }
 
-    private static string ReadPositionScript()
+    private const string AnchorScript = """
+        const anchors = ordered([...document.querySelectorAll("[data-line]")].flatMap(element => {
+          const box = element.getBoundingClientRect()
+          return [[+element.dataset.line, box.top + scrollY], [+element.dataset.end, box.bottom + scrollY]]
+        }));
+        """;
+
+    private static string ReadScript(string name)
     {
-        using var stream = typeof(DocumentTab).Assembly.GetManifestResourceStream("Sumi.Position.js")
-            ?? throw new InvalidOperationException("表示位置の処理が見つかりません。");
+        using var stream = typeof(DocumentTab).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidOperationException("閲覧画面の処理が見つかりません: " + name);
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().Replace("export function", "function") + """
-            const anchors = ordered([...document.querySelectorAll("[data-line]")].flatMap(element => {
-              const box = element.getBoundingClientRect()
-              return [[+element.dataset.line, box.top + scrollY], [+element.dataset.end, box.bottom + scrollY]]
-            }));
-            """;
+        return reader.ReadToEnd().Replace("export function", "function");
     }
 
     // 文書側のスクリプトは無効のまま、本体に同梱した位置計算だけを実行する。
@@ -50,6 +53,38 @@ internal sealed class MarkdownViewer : WebView2
         var line = await RunPositionAsync("");
         return Math.Abs(line - _position.Actual) < 0.01 ? _position.Requested : line;
     }
+
+    private Task<string> RunSearchAsync(string command) =>
+        CoreWebView2.ExecuteScriptAsync($"(() => {{ {SearchScript} {command} }})()");
+
+    public async Task<SearchContent?> ReadSearchAsync() => SearchJson.Read<SearchContent>(await RunSearchAsync("""
+        const segments = collect()
+        const visible = segments.findIndex(segment => rangeIn(segment, 0, segment.text.length).getBoundingClientRect().bottom > 0)
+        return { segments: segments.map(({ text }) => ({ text, isProtected: false })), originSegment: Math.max(0, visible), originOffset: 0 }
+        """));
+
+    public async Task<bool> MarkSearchAsync(IReadOnlyList<SearchRange> ranges, int index, bool scroll) => await RunSearchAsync($$"""
+        const segments = collect()
+        const found = {{SearchJson.Write(ranges)}}.map(({ segment, start, length }) =>
+          start + length <= segments[segment]?.text.length ? rangeIn(segments[segment], start, length) : null)
+        if (found.includes(null)) return false
+        paint(found, {{index}})
+        if ({{SearchJson.Write(scroll)}} && found[{{index}}]) reveal(found[{{index}}])
+        return true
+        """) == "true";
+
+    public Task LeaveSearchAsync(SearchRange? range) => RunSearchAsync($$"""
+        const range = {{SearchJson.Write(range)}}
+        const segment = range && collect()[range.segment]
+        paint([], -1)
+        if (segment) {
+          getSelection().removeAllRanges()
+          getSelection().addRange(rangeIn(segment, range.start, range.length))
+        }
+        """);
+
+    public async Task GoToLineAsync(int line) =>
+        _position = (line, await RunPositionAsync($"scrollTo(0, topAt(anchors, {line}))"));
 
     public async Task DisplayAsync(string html, double line = 0)
     {
@@ -75,6 +110,7 @@ internal sealed class MarkdownViewer : WebView2
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsZoomControlEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         AllowExternalDrop = false;
         core.NavigationStarting += (_, e) =>
         {

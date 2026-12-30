@@ -1,23 +1,36 @@
 import { basicSetup } from "codemirror"
-import { EditorState, Compartment } from "@codemirror/state"
-import { EditorView } from "@codemirror/view"
+import { EditorState, Compartment, StateEffect, StateField } from "@codemirror/state"
+import { EditorView, Decoration } from "@codemirror/view"
 import { undo, redo, isolateHistory } from "@codemirror/commands"
 import { markdown } from "@codemirror/lang-markdown"
 
 import { source, lineBreaks } from "./line-breaks.js"
 
-import { openRich, richElement, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource } from "./rich.js"
+import {
+  openRich, richElement, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
+  richDocument, richSegments, richRange, replaceRich
+} from "./rich.js"
+import { paint, reveal } from "./dom-search.js"
 import { lineAt, topAt } from "./position.js"
 
 const host = window.chrome.webview
 const states = new Map()
 const theme = new Compartment()
+const setMarks = StateEffect.define()
+const marks = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setMarks)) return effect.value
+    return value.map(transaction.changes)
+  },
+  provide: field => EditorView.decorations.from(field)
+})
 function createState(text) {
   return EditorState.create({
     doc: text,
     extensions: [
       basicSetup, markdown(), EditorView.lineWrapping,
-      lineBreaks(text), theme.of([]),
+      lineBreaks(text), theme.of([]), marks,
       EditorView.contentAttributes.of({ "aria-label": "Markdown ソース編集", spellcheck: "false" }),
       EditorView.updateListener.of(update => {
         if (update.docChanged) host.postMessage({ id: current, source: source(update.state) })
@@ -117,6 +130,83 @@ window.sumiPosition = () => {
   return { id: current, line: Math.abs(line - settled.actual) < 0.01 ? settled.requested : line }
 }
 
+// 検索した時点の本文を覚え、変わった後の古い位置を使わない。
+let searched
+
+window.sumiSearch = {
+  read() {
+    if (!current || composing) return null
+    const { from } = richPosition()
+    const segments = rich ? richSegments() : [{ position: 0, text: view.state.doc.toString(), isProtected: false }]
+    searched = { id: current, rich, doc: rich ? richDocument() : view.state.doc, segments }
+    const segment = rich ? Math.max(0, segments.findLastIndex(item => item.position <= from)) : 0
+    return {
+      id: current,
+      segments: segments.map(({ text, isProtected }) => ({ text, isProtected })),
+      originSegment: segment,
+      originOffset: rich ? Math.max(0, from - (segments[segment]?.position ?? 0) - 1) : view.state.selection.main.from
+    }
+  },
+  isCurrent: () => !!searched && !composing && searched.id === current && searched.rich === rich &&
+    searched.doc === (rich ? richDocument() : view.state.doc),
+  mark(ranges, index, scroll) {
+    if (!this.isCurrent()) return false
+    // 検索による移動を、切替時の位置の復元で打ち消さない。
+    if (scroll && ranges[index]) settled = { requested: 0, actual: -1 }
+    if (rich) {
+      const found = ranges.map(({ segment, start, length }) => richRange(searched.segments[segment], start, length))
+      paint(found, index)
+      if (scroll && found[index]) reveal(found[index])
+      return true
+    }
+    const effects = [setMarks.of(Decoration.set(ranges.map(({ start, length }, i) =>
+      Decoration.mark({ class: i === index ? "sumi-current" : "sumi-match" }).range(start, start + length))))]
+    if (scroll && ranges[index]) effects.push(EditorView.scrollIntoView(ranges[index].start, { y: "center" }))
+    view.dispatch({ effects })
+    return true
+  },
+  replace(edits) {
+    if (!this.isCurrent()) return false
+    if (rich) replaceRich(searched.segments, edits)
+    else view.dispatch({
+      changes: edits.map(({ start, length, text }) => ({ from: start, to: start + length, insert: text })),
+      annotations: isolateHistory.of("full")
+    })
+    return true
+  },
+  leave(range) {
+    if (!current) return
+    const valid = range && this.isCurrent()
+    paint([], -1)
+    view.dispatch({ effects: setMarks.of(Decoration.none) })
+    if (rich) {
+      const item = valid && searched.segments[range.segment]
+      if (item) {
+        const from = item.position + (item.isProtected ? 0 : 1 + range.start)
+        selectRich(from, item.isProtected ? from : from + range.length)
+      }
+      richElement().focus({ preventScroll: true })
+    } else {
+      if (valid) view.dispatch({ selection: { anchor: range.start, head: range.start + range.length } })
+      view.focus()
+    }
+  }
+}
+
+window.sumiGo = line => {
+  if (!current || composing) return
+  const from = view.state.doc.line(Math.min(line + 1, view.state.doc.lines)).from
+  if (rich) {
+    const position = toRich(from)
+    selectRich(position, position)
+    richElement().focus({ preventScroll: true })
+  } else {
+    view.dispatch({ selection: { anchor: from } })
+    view.focus()
+  }
+  restoreLine(line)
+}
+
 function show({ id, text, dark, rich: requested, line, caret }) {
   const reload = current !== id || rich !== requested
   if (rich && current && reload) rememberRich()
@@ -203,7 +293,19 @@ window.addEventListener("keydown", event => {
     host.postMessage({ key: event.shiftKey ? "Shift+KeyS" : "KeyS" })
     return
   }
+  // 編集ライブラリ内蔵の検索画面は使わず、本体の検索・置換画面を開く。
+  if (event.code === "F3" || event.ctrlKey && event.code === "KeyG") {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    return
+  }
   if (event.shiftKey) return
+  if (event.ctrlKey && !event.altKey && ["KeyF", "KeyH"].includes(event.code)) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    host.postMessage({ key: event.code })
+    return
+  }
   if (event.ctrlKey && !event.altKey && ["KeyN", "KeyW", "KeyO", "Tab"].includes(event.code)) {
     event.preventDefault()
     host.postMessage({ key: event.code })

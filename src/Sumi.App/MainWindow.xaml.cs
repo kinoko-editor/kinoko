@@ -18,6 +18,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _workflow = new DocumentWorkflow(this);
         DataContext = _model;
+        InitializeSearch();
         Mode.SelectionChanged += OnModeChanged;
         Tabs.SelectionChanged += (_, _) =>
         {
@@ -53,7 +54,6 @@ public partial class MainWindow : Window
         bool compact = e.NewSize.Width < 1200;
         Tabs.MaxWidth = Math.Max(0, e.NewSize.Width - 142);
         Overflow.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetColumnSpan(OutlinePane, compact ? 2 : 1);
     }
 
     private SourceEditor? _editor;
@@ -128,6 +128,7 @@ public partial class MainWindow : Window
             _composing = active;
             _beforeComposition = active && Tabs.SelectedItem is DocumentTab composed ? (composed, composed.Source) : null;
             if (active) return;
+            ScheduleTools();
             var requested = _pendingMode;
             SetPendingMode(null);
             if (requested is not { } pending) return;
@@ -142,6 +143,7 @@ public partial class MainWindow : Window
             var document = _model.Tabs.FirstOrDefault(t => t.Id == id);
             if (document == null) return;
             document.Document.Update(source);
+            if (Tabs.SelectedItem == document) ScheduleTools();
             if (Tabs.SelectedItem == document && Mode.SelectedItem as string == "閲覧")
                 RefreshPreview();
         };
@@ -156,6 +158,8 @@ public partial class MainWindow : Window
                 case "KeyN": NewTab(this, new RoutedEventArgs()); break;
                 case "KeyW": CloseTab(this, new RoutedEventArgs()); break;
                 case "KeyO": OpenDocument(this, new RoutedEventArgs()); break;
+                case "KeyF": ShowSearch(false); break;
+                case "KeyH": ShowSearch(true); break;
                 case "KeyS": SaveDocument(this, new RoutedEventArgs()); break;
                 case "Shift+KeyS": SaveDocumentAs(this, new RoutedEventArgs()); break;
                 case "Tab": NextTab(this, new RoutedEventArgs()); break;
@@ -202,7 +206,11 @@ public partial class MainWindow : Window
         PreviewHost.Visibility = Visibility.Collapsed;
         EditingNotice.SetCurrentValue(VisibilityProperty, Tabs.HasItems ? Visibility.Visible : Visibility.Collapsed);
         SourceHost.Visibility = Visibility.Collapsed;
-        if (Tabs.SelectedItem is not DocumentTab tab) return;
+        if (Tabs.SelectedItem is not DocumentTab tab)
+        {
+            HideSearch();
+            return;
+        }
         if (Mode.SelectedItem as string is "ソース編集" or "リッチ編集")
         {
             try
@@ -218,7 +226,8 @@ public partial class MainWindow : Window
 
                 _editor.ShowTab(tab, _dark);
                 (_shown, _shownInViewer) = (tab, false);
-                _editor.Focus();
+                if (!SearchPanel.IsKeyboardFocusWithin) _editor.Focus();
+                await RefreshToolsAsync();
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or TimeoutException
                 or System.Runtime.InteropServices.COMException or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
@@ -249,6 +258,7 @@ public partial class MainWindow : Window
             if (revision != _revision) return;
             _viewer.ZoomFactor = _model.Zoom / 100.0;
             (_shown, _shownInViewer) = (tab, true);
+            await RefreshToolsAsync();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException
             or System.Runtime.InteropServices.COMException or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
@@ -340,6 +350,8 @@ public partial class MainWindow : Window
         {
             case Key.O: OpenDocument(sender, e); break;
             case Key.S: SaveDocument(sender, e); break;
+            case Key.F: ShowSearch(false); break;
+            case Key.H: ShowSearch(true); break;
             case Key.N: NewTab(sender, e); break;
             case Key.W: CloseTab(sender, e); break;
             case Key.Tab: NextTab(sender, e); break;
