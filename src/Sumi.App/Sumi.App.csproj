@@ -17,11 +17,12 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../Sumi.Web/dist/source.js" LogicalName="Sumi.Source.js" />
+    <EmbeddedResource Include="../Sumi.Web/position.js" LogicalName="Sumi.Position.js" />
     <Content Include="../Sumi.Web/dist/NOTICE.txt" Link="SourceEditor-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild"
-          Inputs="../Sumi.Web/rich.js;../Sumi.Web/source.js;../Sumi.Web/line-breaks.js;../Sumi.Web/build.mjs;../Sumi.Web/package-lock.json;../Sumi.Web/package.json"
+          Inputs="../Sumi.Web/position.js;../Sumi.Web/rich.js;../Sumi.Web/source.js;../Sumi.Web/line-breaks.js;../Sumi.Web/build.mjs;../Sumi.Web/package-lock.json;../Sumi.Web/package.json"
           Outputs="../Sumi.Web/dist/source.js;../Sumi.Web/dist/NOTICE.txt">
     <Exec WorkingDirectory="../Sumi.Web" Command="npm ci --ignore-scripts --no-fund --no-audit" />
     <Exec WorkingDirectory="../Sumi.Web" Command="node build.mjs" />

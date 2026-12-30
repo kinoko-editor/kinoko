@@ -24,6 +24,20 @@ public class MarkdownPreviewTests
         Assert.Contains(expected, MarkdownPreview.Render(source));
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void IncludesSourceLinesOnlyWhenRequested(string newline)
+    {
+        var source = string.Join(newline, "# 見出し", "", "一行目", "二行目", "", "```cs", "a", "```", "", "| A |", "| --- |", "| 甲 |", "");
+        var html = MarkdownPreview.Render(source, includeLines: true);
+        Assert.Contains("<h1 data-line=\"0\" data-end=\"1\">", html);
+        Assert.Contains("<p data-line=\"2\" data-end=\"4\">", html);
+        Assert.Contains("data-line=\"5\" data-end=\"8\"", html);
+        Assert.Contains("<table data-line=\"9\" data-end=\"12\">", html);
+        Assert.DoesNotContain("data-line", MarkdownPreview.Render(source));
+    }
+
     [Fact]
     public void TasksAreReadOnly()
     {

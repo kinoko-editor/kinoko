@@ -3,8 +3,9 @@ import { StarterKit } from "@tiptap/starter-kit"
 import { TableKit } from "@tiptap/extension-table"
 import { TaskList, TaskItem } from "@tiptap/extension-list"
 import { Markdown } from "@tiptap/markdown"
-import { Plugin } from "@tiptap/pm/state"
+import { Plugin, Selection, TextSelection } from "@tiptap/pm/state"
 import { isolateHistory } from "@codemirror/commands"
+import { ordered } from "./position.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
@@ -62,6 +63,14 @@ function protectedNodes(doc) {
   return nodes
 }
 
+// 入力時に段落内の改行を強制改行へ変換させず、原文の改行のまま保つ。
+const PreservingKit = StarterKit.extend({
+  addExtensions() {
+    return this.parent().map(extension =>
+      ["paragraph", "heading"].includes(extension.name) ? extension.extend({ whitespace: "pre" }) : extension)
+  }
+})
+
 const guard = Extension.create({
   name: "preserveMarkdown",
   addProseMirrorPlugins() {
@@ -94,7 +103,7 @@ let sync
 const editor = new Editor({
   element: document.body,
   extensions: [
-    StarterKit.configure({
+    PreservingKit.configure({
       undoRedo: false, trailingNode: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false }
     }),
@@ -169,7 +178,7 @@ function parseBlock(token, raw) {
   return content[0]
 }
 
-export function openRich(id, text, commit, cursor) {
+export function openRich(id, text, commit, cursor, reveal = true) {
   document.querySelector("dialog[open]")?.close()
   owner = null
   notify("")
@@ -213,14 +222,115 @@ export function openRich(id, text, commit, cursor) {
   owner = id
   sync = commit
   if (cursor) editor.commands.setTextSelection(cursor)
-  else editor.commands.focus("start")
-  editor.commands.focus()
+  editor.commands.focus(null, { scrollIntoView: reveal })
 }
 
 export function richPosition() {
   const { from, to } = editor.state.selection
   return { from, to }
 }
+
+export function selectRich(from, to) {
+  const { doc, tr } = editor.state
+  const $from = doc.resolve(Math.min(from, doc.content.size))
+  const $to = doc.resolve(Math.min(to, doc.content.size))
+  editor.view.dispatch(tr.setSelection(from === to ? Selection.near($from) : TextSelection.between($from, $to)))
+}
+
+export function richAnchors() {
+  const anchors = []
+  let line = 0
+  let position = 0
+  for (const { raw, gap, node } of blocks) {
+    const box = editor.view.nodeDOM(position)?.getBoundingClientRect?.()
+    if (box) anchors.push([line, box.top + scrollY], [line + raw.split("\n").length, box.bottom + scrollY])
+    line += (raw + gap).split("\n").length - 1
+    position += node.nodeSize
+  }
+  return ordered(anchors)
+}
+
+// カーソル位置に目印を入れて変換し、書式が変わらない場合だけ対応位置として扱う。
+const marker = "\uE000"
+const maxMappedBlock = 20000
+
+function withoutMarker(node) {
+  if (!node.content) return node
+  const content = []
+  for (const child of node.content) {
+    if (child.type !== "text") content.push(withoutMarker(child))
+    else if (child.text !== marker) content.push({ ...child, text: child.text.replace(marker, "") })
+  }
+  return { ...node, content }
+}
+
+function mapInBlock({ raw, node }, offset) {
+  if (node.type.name === "protectedBlock" || raw.length > maxMappedBlock || raw.includes(marker)) return null
+  let parsed
+  try {
+    const content = editor.markdown.parse(raw.slice(0, offset) + marker + raw.slice(offset)).content
+    if (content?.length !== 1) return null
+    parsed = editor.schema.nodeFromJSON(content[0])
+    if (!editor.schema.nodeFromJSON(withoutMarker(content[0])).eq(node)) return null
+  } catch {
+    // 目印で構文が崩れる位置は対応なしとし、呼び出し元で近い位置を探す。
+    return null
+  }
+  let found = null
+  parsed.descendants((child, position) => {
+    const index = child.isText ? child.text.indexOf(marker) : -1
+    if (index >= 0) found = position + index + 1
+  })
+  return found
+}
+
+export function toRich(offset) {
+  let start = 0
+  let position = 0
+  for (const [i, block] of blocks.entries()) {
+    const length = block.raw.length + block.gap.length
+    if (offset < start + length || i === blocks.length - 1) {
+      const local = Math.min(offset - start, block.raw.length)
+      // 見出しやリストの記号内では、直後の本文を対応位置とする。
+      for (let next = local; next <= Math.min(local + 8, block.raw.length); next++) {
+        const mapped = mapInBlock(block, next)
+        if (mapped !== null) return position + mapped
+      }
+      return position + (block.node.isTextblock ? 1 : 0)
+    }
+    start += length
+    position += block.node.nodeSize
+  }
+  return 0
+}
+
+export function toSource(position) {
+  const $position = editor.state.doc.resolve(position)
+  const index = $position.index(0)
+  const start = blocks.slice(0, index).reduce((sum, block) => sum + block.raw.length + block.gap.length, 0)
+  const block = blocks[index]
+  if (!block || !$position.depth) return start
+  const { raw, node } = block
+  const inside = position - $position.before(1)
+  const before = node.textBetween(0, inside - 1)
+  let guess = 0
+  for (const character of before) {
+    const found = raw.indexOf(character, guess)
+    if (found >= 0) guess = found + character.length
+  }
+  if (raw.length > maxMappedBlock) return start + guess
+  const { parent, parentOffset } = $position
+  const previous = parentOffset ? parent.textBetween(parentOffset - 1, parentOffset) : ""
+  const following = parentOffset < parent.content.size ? parent.textBetween(parentOffset, parentOffset + 1) : ""
+  const candidates = []
+  for (let i = 0; i <= raw.length; i++) {
+    if (i === guess || (previous ? raw[i - 1] === previous : following ? raw[i] === following : true)) candidates.push(i)
+  }
+  candidates.sort((a, b) => Math.abs(a - guess) - Math.abs(b - guess))
+  const exact = candidates.slice(0, 60).find(candidate => mapInBlock(block, candidate) === inside)
+  return start + (exact ?? guess)
+}
+
 export function richElement() { return editor.view.dom }
 
 function editLink(image = false) {

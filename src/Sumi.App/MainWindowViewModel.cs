@@ -25,6 +25,9 @@ public sealed class DocumentTab(string name) : INotifyPropertyChanged
     public string Status => IsDirty ? "未保存" : FilePath is null ? "新規文書" : "保存済み";
     public string Details => $"UTF-8　│　{(Source.Contains("\r\n") ? "CRLF" : Source.Contains('\n') ? "LF" : "CRLF")}　│　{Source.Replace("\r", "").Replace("\n", "").Length} 文字　{Source.Count(c => c == '\n') + 1} 行";
     public string Mode { get; set; } = "リッチ編集";
+
+    /// <summary>画面上端に表示している原文の行（0始まり、端数は行内の位置）。</summary>
+    public double TopLine { get; set; }
 }
 
 public sealed class MainWindowViewModel : INotifyPropertyChanged

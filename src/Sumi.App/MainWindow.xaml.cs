@@ -21,7 +21,7 @@ public partial class MainWindow : Window
         Mode.SelectionChanged += OnModeChanged;
         Tabs.SelectionChanged += (_, _) =>
         {
-            _pendingMode = null;
+            SetPendingMode(null);
             if (Tabs.SelectedItem is DocumentTab selected)
                 Mode.SetCurrentValue(ComboBox.SelectedItemProperty, selected.Mode);
             RefreshPreview();
@@ -68,7 +68,7 @@ public partial class MainWindow : Window
         if (_composing && Tabs.SelectedItem is DocumentTab tab && Mode.SelectedItem is string requested
             && e.RemovedItems.Count == 1 && e.RemovedItems[0] is string previous)
         {
-            _pendingMode = (tab, requested);
+            SetPendingMode((tab, requested));
             _restoringMode = true;
             try
             {
@@ -84,6 +84,33 @@ public partial class MainWindow : Window
         RefreshPreview();
     }
 
+    private void SetPendingMode((DocumentTab Tab, string Mode)? pending)
+    {
+        _pendingMode = pending;
+        CompositionNotice.Visibility = pending is null ? Visibility.Collapsed : Visibility.Visible;
+        CompositionMessage.Text = pending is { } value
+            ? $"変換を確定または取り消すと、{value.Mode}に切り替わります。" : "";
+    }
+
+    private void CancelPendingMode(object sender, RoutedEventArgs e) => SetPendingMode(null);
+
+    private DocumentTab? _shown;
+    private bool _shownInViewer;
+
+    // 表示を終える画面の位置を、次に開く画面へ引き継ぐ。
+    private async Task CapturePositionAsync()
+    {
+        if (_shown is not { } tab) return;
+        if (_shownInViewer)
+        {
+            if (_viewer?.CoreWebView2 != null) tab.TopLine = await _viewer.GetPositionAsync();
+        }
+        else if (_editor?.CoreWebView2 != null && await _editor.GetPositionAsync() is { } position && position.Id == tab.Id)
+        {
+            tab.TopLine = position.Line;
+        }
+    }
+
     private SourceEditor CreateEditor()
     {
         var editor = new SourceEditor();
@@ -91,7 +118,7 @@ public partial class MainWindow : Window
         {
             _composing = active;
             if (active || _pendingMode is not { } pending) return;
-            _pendingMode = null;
+            SetPendingMode(null);
             Dispatcher.InvokeAsync(() =>
             {
                 if (!_composing && Tabs.SelectedItem == pending.Tab)
@@ -180,6 +207,7 @@ public partial class MainWindow : Window
     private async void RefreshPreview()
     {
         int revision = ++_revision;
+        var position = Tabs.SelectedItem is DocumentTab ? CapturePositionAsync() : Task.CompletedTask;
         PreviewHost.Visibility = Visibility.Collapsed;
         EditingNotice.SetCurrentValue(VisibilityProperty, Tabs.HasItems ? Visibility.Visible : Visibility.Collapsed);
         SourceHost.Visibility = Visibility.Collapsed;
@@ -192,11 +220,13 @@ public partial class MainWindow : Window
                 _editor ??= CreateEditor();
                 SourceHost.Content = _editor;
                 SourceHost.Visibility = Visibility.Visible;
+                await position;
                 await _editor.InitializeEditorAsync();
                 if (revision != _revision || !IsLoaded) return;
                 _editor.ZoomFactor = _model.Zoom / 100.0;
 
                 _editor.ShowTab(tab, _dark);
+                (_shown, _shownInViewer) = (tab, false);
                 _editor.Focus();
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or TimeoutException
@@ -213,21 +243,28 @@ public partial class MainWindow : Window
         EditingNotice.SetCurrentValue(VisibilityProperty, Visibility.Collapsed);
         try
         {
+            await position;
+            if (revision != _revision || !IsLoaded) return;
             var dark = _dark;
             string source = tab.Source;
-            string html = await Task.Run(() => MarkdownPreview.Render(source, Path.GetDirectoryName(tab.FilePath), dark));
+            string html = await Task.Run(() => MarkdownPreview.Render(source, Path.GetDirectoryName(tab.FilePath), dark, includeLines: true));
             if (revision != _revision || !IsLoaded) return;
             _viewer ??= new MarkdownViewer();
             PreviewHost.Content = _viewer;
             PreviewHost.Visibility = Visibility.Visible;
-            await _viewer.DisplayAsync(html);
-            if (revision == _revision) _viewer.ZoomFactor = _model.Zoom / 100.0;
+            // 読み込みが終わるまでは位置を取得せず、保持している行を使う。
+            _shown = null;
+            await _viewer.DisplayAsync(html, tab.TopLine);
+            if (revision != _revision) return;
+            _viewer.ZoomFactor = _model.Zoom / 100.0;
+            (_shown, _shownInViewer) = (tab, true);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException
             or System.Runtime.InteropServices.COMException or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
         {
             if (revision != _revision || !IsLoaded) return;
             PreviewHost.Content = null;
+            _shown = null;
             _viewer?.Dispose();
             _viewer = null;
             MessageBox.Show(this, ex.Message, "閲覧画面を表示できませんでした");

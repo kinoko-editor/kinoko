@@ -539,10 +539,23 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition />
             </Grid.ColumnDefinitions>
-            <Border x:Name="OutlinePane" HorizontalAlignment="Left" Panel.ZIndex="1" Background="{DynamicResource Panel}" Width="216" Padding="16" Visibility="{Binding IsChecked, ElementName=Outline, Converter={StaticResource VisibleIf}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition />
+            </Grid.RowDefinitions>
+            <Border x:Name="CompositionNotice" Grid.Column="1" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Accent}" BorderThickness="4,0,0,0" Padding="14,8">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" VerticalAlignment="Center" Content="切り替えを取り消す" Focusable="False" ClickMode="Press" Click="CancelPendingMode" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="日本語入力を確定してください" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" />
+                        <TextBlock x:Name="CompositionMessage" TextWrapping="Wrap" Foreground="{DynamicResource Ink}" AutomationProperties.LiveSetting="Assertive" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border x:Name="OutlinePane" Grid.RowSpan="2" HorizontalAlignment="Left" Panel.ZIndex="1" Background="{DynamicResource Panel}" Width="216" Padding="16" Visibility="{Binding IsChecked, ElementName=Outline, Converter={StaticResource VisibleIf}}">
                 <TextBlock Text="目次" FontWeight="SemiBold" />
             </Border>
-            <TextBlock Grid.Column="1" Text="新規作成（Ctrl+N）で文書を作成できます" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}">
+            <TextBlock Grid.Row="1" Grid.Column="1" Text="新規作成（Ctrl+N）で文書を作成できます" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Style.Triggers>
@@ -553,9 +566,9 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
-            <ContentControl x:Name="SourceHost" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed" />
-            <ContentControl x:Name="PreviewHost" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed" />
-            <TextBlock x:Name="EditingNotice" Grid.Column="1" Visibility="{Binding HasItems, ElementName=Tabs, Converter={StaticResource VisibleIf}}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="{Binding BodySize}" Foreground="{DynamicResource Muted}">
+            <ContentControl x:Name="SourceHost" Grid.Row="1" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed" />
+            <ContentControl x:Name="PreviewHost" Grid.Row="1" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed" />
+            <TextBlock x:Name="EditingNotice" Grid.Row="1" Grid.Column="1" Visibility="{Binding HasItems, ElementName=Tabs, Converter={StaticResource VisibleIf}}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="{Binding BodySize}" Foreground="{DynamicResource Muted}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="MaxWidth" Value="780" />

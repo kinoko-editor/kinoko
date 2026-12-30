@@ -124,7 +124,16 @@ internal sealed class SourceEditor : WebView2
     public void ShowTab(DocumentTab tab, bool dark)
     {
         var text = _loaded.TryAdd(tab.Id, Path.GetDirectoryName(tab.FilePath)) ? tab.Source : null;
-        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, rich = tab.Mode == "リッチ編集" }));
+        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, rich = tab.Mode == "リッチ編集", line = tab.TopLine }));
+    }
+
+    public async Task<(Guid Id, double Line)?> GetPositionAsync()
+    {
+        using var result = JsonDocument.Parse(await CoreWebView2.ExecuteScriptAsync("window.sumiPosition()"));
+        var data = result.RootElement;
+        return data.ValueKind == JsonValueKind.Object
+            ? (data.GetProperty("id").GetGuid(), data.GetProperty("line").GetDouble())
+            : null;
     }
 
     public void ReleaseTab(DocumentTab tab)

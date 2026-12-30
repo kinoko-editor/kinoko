@@ -6,7 +6,8 @@ import { markdown } from "@codemirror/lang-markdown"
 
 import { source, lineBreaks } from "./line-breaks.js"
 
-import { openRich, richElement, richPosition, format, updateSource } from "./rich.js"
+import { openRich, richElement, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource } from "./rich.js"
+import { lineAt, topAt } from "./position.js"
 
 const host = window.chrome.webview
 const states = new Map()
@@ -26,7 +27,8 @@ function createState(text) {
 }
 
 let rich = false
-const positions = new Map()
+// 両編集画面の対応する選択範囲。変更がなければ変換せずそのまま復元する。
+const links = new Map()
 let current
 const view = new EditorView({ parent: document.body })
 richElement().hidden = true
@@ -51,9 +53,73 @@ document.addEventListener("compositionend", () => {
   }, 0)
 })
 
-function show({ id, text, dark, rich: requested }) {
-  if (rich && current) positions.set(current, richPosition())
+function rememberRich() {
+  const { from, to } = richPosition()
+  const link = links.get(current)
+  if (link?.doc === view.state.doc && link.from === from && link.to === to) return
+  view.dispatch({ selection: { anchor: toSource(from), head: toSource(to) } })
+  links.set(current, { doc: view.state.doc, source: view.state.selection, from, to })
+}
+
+function restoreRich() {
+  const { doc, selection } = view.state
+  const link = links.get(current)
+  const known = link?.doc === doc && link.source.eq(selection)
+  openRich(current, doc.toString(), value => updateSource(view, value, composing), known ? link : undefined, false)
+  if (!known) selectRich(toRich(selection.main.from), toRich(selection.main.to))
+  links.set(current, { doc, source: selection, ...richPosition() })
+}
+
+// 下端などで要求した行まで移動できない場合も、操作されるまでは要求値を保持する。
+let settled = { requested: 0 }
+
+function topLine() {
+  if (rich) return lineAt(richAnchors(), scrollY)
+  if (view.scrollDOM.scrollTop <= 0) return 0
+  const y = view.scrollDOM.getBoundingClientRect().top - view.documentTop
+  const block = view.lineBlockAtHeight(y)
+  const part = Math.min(1, Math.max(0, (y - block.top) / block.height))
+  return view.state.doc.lineAt(block.from).number - 1 + part
+}
+
+function restoreLine(line) {
+  const target = settled = { requested: line }
+  if (rich) {
+    scrollTo(0, topAt(richAnchors(), line))
+    target.actual = topLine()
+    return
+  }
+  // 画面外の行の高さは推定値のため、描画後に測り直して合わせる。
+  const adjust = remaining => view.requestMeasure({
+    read: () => {
+      const number = Math.min(Math.floor(line) + 1, view.state.doc.lines)
+      const block = view.lineBlockAt(view.state.doc.line(number).from)
+      const y = view.scrollDOM.getBoundingClientRect().top - view.documentTop
+      return line <= 0 ? -view.scrollDOM.scrollTop : block.top + (line - number + 1) * block.height - y
+    },
+    write: distance => {
+      if (settled !== target) return
+      view.scrollDOM.scrollTop += distance
+      // 更新処理の中では配置を読めないため、終わってから確認する。
+      setTimeout(() => {
+        if (settled !== target) return
+        if (remaining) adjust(remaining - 1)
+        else target.actual = topLine()
+      }, 0)
+    }
+  })
+  adjust(3)
+}
+
+window.sumiPosition = () => {
+  if (!current) return null
+  const line = settled.actual === undefined ? settled.requested : topLine()
+  return { id: current, line: Math.abs(line - settled.actual) < 0.01 ? settled.requested : line }
+}
+
+function show({ id, text, dark, rich: requested, line }) {
   const reload = current !== id || rich !== requested
+  if (rich && current && reload) rememberRich()
   rich = requested
   if (current !== id) {
     if (current) states.set(current, view.state)
@@ -66,18 +132,19 @@ function show({ id, text, dark, rich: requested }) {
   view.dom.hidden = rich
   richElement().hidden = !rich
   if (rich) {
-    if (reload) openRich(id, view.state.doc.toString(), value => updateSource(view, value, composing), positions.get(id))
-    else richElement().focus()
+    if (reload) restoreRich()
+    else richElement().focus({ preventScroll: true })
+    restoreLine(line)
     return
   }
   view.focus()
-  view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) })
+  restoreLine(line)
 }
 
 host.addEventListener("message", ({ data }) => {
   if (data.action === "close") {
     if (deferred?.id === data.id) deferred = null
-    positions.delete(data.id)
+    links.delete(data.id)
     states.delete(data.id)
     if (current === data.id) {
       current = null

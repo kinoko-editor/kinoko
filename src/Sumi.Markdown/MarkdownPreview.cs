@@ -1,5 +1,8 @@
+using System.Globalization;
 using Markdig;
+using Markdig.Extensions.Footnotes;
 using Markdig.Renderers;
+using Markdig.Renderers.Html;
 using Markdig.Renderers.Html.Inlines;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
@@ -18,9 +21,10 @@ public static class MarkdownPreview
         .UseFootnotes()
         .Build();
 
-    public static string Render(string source, string? directory = null, bool dark = false)
+    public static string Render(string source, string? directory = null, bool dark = false, bool includeLines = false)
     {
         var document = Markdig.Markdown.Parse(source, Pipeline);
+        if (includeLines) AddLines(document, source);
         using var writer = new StringWriter();
         var renderer = new HtmlRenderer(writer);
         Pipeline.Setup(renderer);
@@ -41,6 +45,20 @@ public static class MarkdownPreview
             img{max-width:100%}a,.link{color:var(--accent);text-decoration:underline}
             </style></head><body>{{writer}}</body></html>
             """;
+    }
+
+    // モード切替時の位置合わせに使う。脚注は末尾へ移動して表示されるため除く。
+    private static void AddLines(MarkdownDocument document, string source)
+    {
+        foreach (var block in document)
+        {
+            if (block is FootnoteGroup || block.Span.IsEmpty) continue;
+            int end = Math.Min(block.Span.End + 1, source.Length);
+            int lines = source.AsSpan(block.Span.Start, end - block.Span.Start).TrimEnd("\r\n").Count('\n') + 1;
+            var attributes = block.GetAttributes();
+            attributes.AddProperty("data-line", block.Line.ToString(CultureInfo.InvariantCulture));
+            attributes.AddProperty("data-end", (block.Line + lines).ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     private sealed class SafeLinkRenderer(string? directory) : LinkInlineRenderer
