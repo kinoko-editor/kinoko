@@ -62,7 +62,8 @@ public static class MarkdownPreview
             <!doctype html><html lang="ja"><head><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             <style>
-            body{ {{colors}};font:16px/1.9 "Yu Gothic UI",sans-serif;margin:0 auto;max-width:780px;padding:24px 32px 45vh;overflow-wrap:anywhere}
+            :root{color-scheme:{{(dark ? "dark" : "light")}}}
+            body{ {{colors}};font:16px/1.9 "Yu Gothic UI",sans-serif;margin:0;padding:24px clamp(32px,5vw,96px) 45vh;overflow-wrap:anywhere}
             h1,h2,h3,h4,h5,h6{line-height:1.4;margin:1.5em 0 .65em}
             h1:first-child{margin-top:0;border-bottom:1px solid #839b994a;padding-bottom:12px}
             pre,code,th,blockquote{background:#80ada51c}pre{overflow:auto;padding:16px;border-radius:6px}pre code{background:none}

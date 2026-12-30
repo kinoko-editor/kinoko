@@ -15,7 +15,7 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
         <style>
         body{margin:0;color:#172f36;background:white;font-size:16px}
-        body.dark{color:#f5f5f5;background:#1e282c}
+        html:has(body.dark){color-scheme:dark}body.dark{color:#f5f5f5;background:#1e282c}
         .cm-editor{height:100vh}.cm-scroller{font-family:Consolas,"Yu Gothic UI",monospace!important;line-height:1.7!important}
         .cm-content{padding:16px 0!important}.cm-line{padding:0 16px!important}
         .cm-editor.cm-focused{outline:none}.cm-gutters{padding-top:0}
@@ -28,7 +28,7 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
         dialog{color:inherit;background:inherit;border:1px solid #839b99;border-radius:9px;padding:22px}
         dialog::backdrop{background:#152f3545}dialog input{display:block;margin:4px 0 16px;width:310px}
         dialog input,dialog button{font:inherit;padding:6px}
-        .tiptap{max-width:780px;padding:24px 32px 45vh;margin:auto;min-height:55vh;outline:none;line-height:1.9;overflow-wrap:anywhere}
+        .tiptap{padding:24px clamp(32px,5vw,96px) 45vh;min-height:55vh;outline:none;line-height:1.9;overflow-wrap:anywhere}
         .tiptap img{max-width:100%;vertical-align:middle}
         .tiptap .ProseMirror-selectednode{outline:2px solid #148979}
         .tiptap p{margin:.65em 0}.tiptap h1,.tiptap h2{line-height:1.4}
@@ -37,6 +37,7 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
         .tiptap td,.tiptap th{border:1px solid #8da4a6;padding:5px 12px}
         .tiptap th,.tiptap code,.tiptap pre{background:#86aaa526}
         .tiptap pre{padding:12px;white-space:pre-wrap}
+        .tiptap pre.protected{white-space:pre-wrap}
         .tiptap blockquote{margin-left:0;border-left:4px solid #108274;padding-left:16px}
         .tiptap a{color:inherit;text-decoration:underline}
         .tiptap ul[data-type=taskList]{list-style:none;padding-left:8px}

@@ -11,6 +11,7 @@ import {
   richDocument, richSegments, richRange, replaceRich
 } from "./rich.js"
 import { paint, reveal } from "./dom-search.js"
+import { darkHighlight } from "./dark-highlight.js"
 import { lineAt, topAt } from "./position.js"
 
 const host = window.chrome.webview
@@ -222,7 +223,7 @@ function show({ id, text, dark, rich: requested, line, caret }) {
     states.delete(id)
   }
   document.body.classList.toggle("dark", dark)
-  view.dispatch({ effects: theme.reconfigure(EditorView.theme({}, { dark })) })
+  view.dispatch({ effects: theme.reconfigure([EditorView.theme({}, { dark }), dark ? darkHighlight : []]) })
   view.dom.hidden = rich
   richElement().hidden = !rich
   if (rich) {

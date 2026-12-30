@@ -1,6 +1,8 @@
 # sumi
 Sumi Editor - 澄エディタ / A lightweight Markdown editor for Windows.
 
+Windows 11向けのMarkdown専用エディタです。Markdownを知らなくても、見たまま編集できます。
+
 ## オフライン利用と通信
 
 インターネットに接続していなくても、閲覧・編集・保存・図の表示・印刷・PDF出力を利用できます。
