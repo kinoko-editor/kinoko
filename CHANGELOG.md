@@ -2,7 +2,7 @@
 
 バージョン番号は[Semantic Versioning](https://semver.org/lang/ja/)に従います。
 
-## 0.1.0（未公開）
+## 0.1.0（2026-12-30）
 
 最初の公開版です。
 
