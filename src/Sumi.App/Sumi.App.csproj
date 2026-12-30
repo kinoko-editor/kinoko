@@ -19,12 +19,14 @@
     <EmbeddedResource Include="../Sumi.Web/dist/source.js" LogicalName="Sumi.Source.js" />
     <EmbeddedResource Include="../Sumi.Web/position.js" LogicalName="Sumi.Position.js" />
     <EmbeddedResource Include="../Sumi.Web/dom-search.js" LogicalName="Sumi.DomSearch.js" />
+    <EmbeddedResource Include="../Sumi.Web/dist/diagram.js" LogicalName="Sumi.Diagram.js" />
+    <EmbeddedResource Include="../Sumi.Web/dist/code-colors.js" LogicalName="Sumi.CodeColors.js" />
     <Content Include="../Sumi.Web/dist/NOTICE.txt" Link="SourceEditor-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild"
-          Inputs="../Sumi.Web/dom-search.js;../Sumi.Web/text-changes.js;../Sumi.Web/position.js;../Sumi.Web/rich.js;../Sumi.Web/source.js;../Sumi.Web/line-breaks.js;../Sumi.Web/build.mjs;../Sumi.Web/package-lock.json;../Sumi.Web/package.json"
-          Outputs="../Sumi.Web/dist/source.js;../Sumi.Web/dist/NOTICE.txt">
+          Inputs="../Sumi.Web/diagram.js;../Sumi.Web/code-colors.js;../Sumi.Web/dom-search.js;../Sumi.Web/text-changes.js;../Sumi.Web/position.js;../Sumi.Web/rich.js;../Sumi.Web/source.js;../Sumi.Web/line-breaks.js;../Sumi.Web/build.mjs;../Sumi.Web/package-lock.json;../Sumi.Web/package.json"
+          Outputs="../Sumi.Web/dist/source.js;../Sumi.Web/dist/diagram.js;../Sumi.Web/dist/code-colors.js;../Sumi.Web/dist/NOTICE.txt">
     <Exec WorkingDirectory="../Sumi.Web" Command="npm ci --ignore-scripts --no-fund --no-audit" />
     <Exec WorkingDirectory="../Sumi.Web" Command="node build.mjs" />
   </Target>

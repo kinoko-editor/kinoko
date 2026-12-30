@@ -12,7 +12,9 @@
         "@tiptap/markdown": "3.35.3",
         "@tiptap/pm": "3.35.3",
         "@tiptap/starter-kit": "3.35.3",
-        "codemirror": "6.0.2"
+        "codemirror": "6.0.2",
+        "highlight.js": "11.13.0",
+        "mermaid": "13.0.0"
     },
     "type": "module",
     "scripts": {

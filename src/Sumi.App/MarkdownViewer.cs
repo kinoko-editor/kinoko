@@ -11,6 +11,7 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
     private const string Page = "https://preview.invalid/document";
     private static readonly string PositionScript = ReadScript("Sumi.Position.js") + AnchorScript;
     private static readonly string SearchScript = ReadScript("Sumi.DomSearch.js");
+    private static readonly Lazy<string> ColorScript = new(() => ReadScript("Sumi.CodeColors.js"));
     private byte[] _page = [];
     private string _address = Page;
     private int _request;
@@ -96,6 +97,11 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
         CoreWebView2.Navigate(_address);
         await loaded.Task;
         if (loaded != _loaded) return;
+        if (html.Contains("<code class=\"language-", StringComparison.Ordinal))
+        {
+            await CoreWebView2.ExecuteScriptAsync(ColorScript.Value);
+            if (loaded != _loaded) return;
+        }
         var actual = await RunPositionAsync($"scrollTo(0, topAt(anchors, {line.ToString("R", CultureInfo.InvariantCulture)}))");
         if (loaded == _loaded) _position = (line, actual);
     }

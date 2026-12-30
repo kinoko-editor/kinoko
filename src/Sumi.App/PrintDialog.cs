@@ -15,15 +15,16 @@ using Sumi.Markdown;
 
 namespace Sumi.App;
 
-/// <summary>整形結果を実際のPDFで確かめてから、印刷またはPDF保存を行う画面。</summary>
+/// <summary>整形結果を実際のPDFで確かめてから、印刷またはPDF保存を行う画面。配置はWindows 11の印刷画面に合わせる。</summary>
 internal sealed partial class PrintDialog : Window
 {
     private const string Page = "https://print.invalid/";
-    private const string PdfChoice = "PDF";
+    private const string PdfChoice = "PDFとして保存";
+    private const int MaxCopies = 99;
     private const double Margin16 = 16 / 25.4;
     private readonly string _name;
     private readonly string? _directory;
-    private readonly Func<PrintLayout, string> _render;
+    private readonly Func<PrintLayout, Task<string>> _render;
     // 変換用の画面は文書のスクリプトと外部取得を禁じた閲覧画面と同じものを使う。
     private readonly MarkdownViewer _document = new() { Width = 1, Height = 1, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly WebView2 _preview = new()
@@ -33,18 +34,28 @@ internal sealed partial class PrintDialog : Window
             UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SumiEditor", "Preview")
         }
     };
-    private readonly ComboBox _target = new() { IsEnabled = false, Margin = new Thickness(0, 4, 0, 16) };
-    private readonly ComboBox _paper = new() { ItemsSource = new[] { "A4 縦", "A4 横" }, SelectedIndex = 0, Margin = new Thickness(0, 4, 0, 16) };
+    private readonly ComboBox _target = CreateList();
+    private readonly ComboBox _paper = CreateList("縦", "横");
+    private readonly TextBox _copies = new() { Text = "1", Width = 120, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 5, 8, 5) };
+    private readonly StackPanel _amount = new() { Orientation = Orientation.Horizontal };
+    private readonly ComboBox _color = CreateList("カラー", "モノクロ");
+    private readonly ComboBox _scope = CreateList("すべてのページ", "ページを指定");
+    private readonly TextBox _range = new() { Margin = new Thickness(0, 6, 0, 0), Padding = new Thickness(8, 5, 8, 5), ToolTip = "例: 1-3, 5" };
+    private readonly TextBlock _rangeHint = new() { Text = "例: 1-3, 5", FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
     private readonly CheckBox _numbers = new() { Content = "ページ番号を表示", IsChecked = true };
     private readonly TextBlock _pages = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 72, TextAlignment = TextAlignment.Center };
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
-    private readonly Button _back = ChoiceDialog.CreateButton("‹", false, false);
-    private readonly Button _next = ChoiceDialog.CreateButton("›", false, false);
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) };
+    private readonly Button _back = ChoiceDialog.CreateButton("◀", false, false);
+    private readonly Button _next = ChoiceDialog.CreateButton("▶", false, false);
     private readonly Button _output = ChoiceDialog.CreateButton("印刷", true, false);
+    private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _resize = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private byte[] _pdf = [];
+    private string? _selection = "";
     private int _page = 1;
+    private string? _problem;
     private int _count;
+    private int _total;
     private int _request;
     private bool _stale;
     private bool _working;
@@ -53,55 +64,86 @@ internal sealed partial class PrintDialog : Window
     /// <summary>PDFの保存先を選ぶ処理。</summary>
     internal Func<string?> ChoosePath { get; set; }
 
-    internal PrintDialog(Window owner, string name, string? directory, Func<PrintLayout, string> render)
+    internal PrintDialog(Window owner, string name, string? directory, Func<PrintLayout, Task<string>> render)
     {
         (_name, _directory, _render) = (Path.GetFileNameWithoutExtension(name), directory, render);
         ChoosePath = ChoosePdfPath;
         ChoiceDialog.ApplyOwner(this, owner, "印刷プレビュー");
+        // 選択欄や入力欄も、本体と同じWindows 11の部品で表示する。
+#pragma warning disable WPF0001
+        ThemeMode = owner.ThemeMode;
+#pragma warning restore WPF0001
         SizeToContent = SizeToContent.Manual;
         ResizeMode = ResizeMode.CanResize;
         (Width, Height, MinWidth, MinHeight) = (960, 720, 640, 480);
 
-        AutomationProperties.SetName(_target, "出力先");
-        AutomationProperties.SetName(_paper, "用紙");
+        Title = $"{name} - 印刷";
         AutomationProperties.SetName(_back, "前のページ");
         AutomationProperties.SetName(_next, "次のページ");
         AutomationProperties.SetName(_preview, "印刷結果のプレビュー");
+        AutomationProperties.SetName(_range, "印刷するページ");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _numbers.SetResourceReference(ForegroundProperty, "Ink");
+        _rangeHint.SetResourceReference(ForegroundProperty, "Muted");
+        _target.IsEnabled = false;
 
-        var side = new StackPanel { Width = 220, Margin = new Thickness(20, 16, 20, 16) };
-        side.Children.Add(new TextBlock { Text = "出力先" });
-        side.Children.Add(_target);
-        side.Children.Add(new TextBlock { Text = "用紙" });
-        side.Children.Add(_paper);
+        _amount.Children.Add(_copies);
+        _amount.Children.Add(CreateStep("−", "部数を減らす", -1));
+        _amount.Children.Add(CreateStep("＋", "部数を増やす", 1));
+        var pages = new StackPanel();
+        pages.Children.Add(_scope);
+        pages.Children.Add(_range);
+        pages.Children.Add(_rangeHint);
+
+        var side = new StackPanel { Margin = new Thickness(24, 4, 16, 16) };
+        AddField(side, "プリンター", _target, _target);
+        AddField(side, "印刷の向き", _paper, _paper);
+        AddField(side, "印刷部数", _amount, _copies);
+        AddField(side, "カラー モード", _color, _color);
+        AddField(side, "ページ", pages, _scope);
         side.Children.Add(_numbers);
         side.Children.Add(_status);
-        var pager = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 6) };
+        var settings = new ScrollViewer { Content = side, Width = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+
+        var pager = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8) };
         pager.Children.Add(_back);
         pager.Children.Add(_pages);
         pager.Children.Add(_next);
-        var cancel = ChoiceDialog.CreateButton("キャンセル", false, true);
-        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 8, 16, 12) };
-        buttons.Children.Add(_output);
-        buttons.Children.Add(cancel);
         var view = new Grid();
         view.Children.Add(_document);
         view.Children.Add(_preview);
+        var frame = new Border { Child = view, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 24, 20) };
+        frame.SetResourceReference(Border.BorderBrushProperty, "Muted");
+
+        var cancel = ChoiceDialog.CreateButton("キャンセル", false, true);
+        _output.Width = cancel.Width = 170;
+        cancel.SetResourceReference(BackgroundProperty, "Paper");
+        _output.SetResourceReference(BackgroundProperty, "Accent");
+        _output.SetResourceReference(ForegroundProperty, "Paper");
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(_output);
+        buttons.Children.Add(cancel);
+        var footer = new Border { Child = buttons, Padding = new Thickness(24, 16, 20, 16) };
+        footer.SetResourceReference(Border.BackgroundProperty, "Panel");
+
+        var heading = new TextBlock { Text = Title, FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(24, 16, 24, 8) };
         var layout = new DockPanel();
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        DockPanel.SetDock(side, Dock.Right);
-        DockPanel.SetDock(pager, Dock.Bottom);
-        layout.Children.Add(buttons);
-        layout.Children.Add(side);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        DockPanel.SetDock(heading, Dock.Top);
+        DockPanel.SetDock(settings, Dock.Left);
+        DockPanel.SetDock(pager, Dock.Top);
+        layout.Children.Add(footer);
+        layout.Children.Add(heading);
+        layout.Children.Add(settings);
         layout.Children.Add(pager);
-        layout.Children.Add(view);
+        layout.Children.Add(frame);
         Content = layout;
 
         _back.Click += (_, _) => ShowPage(_page - 1);
         _next.Click += (_, _) => ShowPage(_page + 1);
         _output.Click += async (_, _) => await OutputAsync();
-        _target.SelectionChanged += (_, _) => _output.Content = IsPdf ? "PDFを保存" : "印刷";
+        _target.SelectionChanged += (_, _) => UpdateState();
+        _copies.TextChanged += (_, _) => UpdateState();
         Loaded += async (_, _) =>
         {
             cancel.Focus();
@@ -109,10 +151,28 @@ internal sealed partial class PrintDialog : Window
         };
         _paper.SelectionChanged += async (_, _) => await RefreshAsync();
         _numbers.Click += async (_, _) => await RefreshAsync();
+        _scope.SelectionChanged += async (_, _) =>
+        {
+            if (_scope.SelectedIndex == 1) _range.Focus();
+            await RefreshAsync();
+        };
+        // 入力の途中で何度も作り直さないよう、少し待ってから反映する。
+        _typing.Tick += async (_, _) =>
+        {
+            _typing.Stop();
+            await RefreshAsync();
+        };
+        _range.TextChanged += (_, _) =>
+        {
+            _typing.Stop();
+            _typing.Start();
+            UpdateState();
+        };
         Closed += (_, _) =>
         {
             _closed = true;
             _resize.Stop();
+            _typing.Stop();
             _document.Dispose();
             _preview.Dispose();
         };
@@ -128,6 +188,26 @@ internal sealed partial class PrintDialog : Window
         };
         UpdateState();
     }
+
+    private static ComboBox CreateList(params string[] items) =>
+        new() { ItemsSource = items, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 6, 8, 6) };
+
+    private static void AddField(Panel panel, string label, UIElement field, DependencyObject input)
+    {
+        AutomationProperties.SetName(input, label);
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) });
+        panel.Children.Add(new Border { Child = field, Margin = new Thickness(0, 0, 0, 16) });
+    }
+
+    private Button CreateStep(string text, string name, int step)
+    {
+        var button = ChoiceDialog.CreateButton(text, false, false);
+        button.Click += (_, _) => _copies.Text = Math.Clamp((Copies ?? 1) + step, 1, MaxCopies).ToString();
+        AutomationProperties.SetName(button, name);
+        return button;
+    }
+
+    private int? Copies => int.TryParse(_copies.Text, out int count) && count is >= 1 and <= MaxCopies ? count : null;
 
     private bool IsPdf => _target.SelectedItem as string is null or PdfChoice;
 
@@ -171,21 +251,34 @@ internal sealed partial class PrintDialog : Window
         if (_working) return;
         _working = true;
         UpdateState("プレビューを作成しています…");
-        string? problem = null;
+        _problem = null;
         try
         {
             while (_stale && !_closed)
             {
                 _stale = false;
+                _selection = "";
                 var layout = Layout;
-                var html = await Task.Run(() => _render(layout));
+                var html = await _render(layout);
                 if (_closed) return;
                 await _document.DisplayAsync(html);
-                using var stream = await _document.CoreWebView2.PrintToPdfStreamAsync(CreateSettings(layout));
-                using var buffer = new MemoryStream();
-                await stream.CopyToAsync(buffer);
-                _pdf = buffer.ToArray();
-                _count = CountPages(_pdf);
+                var pdf = await CreatePdfAsync(CreateSettings(layout));
+                _total = CountPages(pdf);
+                _selection = "";
+                if (_scope.SelectedIndex == 1)
+                {
+                    _selection = Sumi.Core.PageRange.Normalize(_range.Text, _total);
+                    if (_selection is null)
+                    {
+                        (_pdf, _count) = ([], 0);
+                        _problem = $"印刷するページを 1〜{_total} の範囲で指定してください。";
+                        continue;
+                    }
+                    pdf = await CreatePdfAsync(CreateSettings(layout));
+                }
+                _problem = null;
+                _pdf = pdf;
+                _count = CountPages(pdf);
             }
             if (_closed) return;
             await InitializePreviewAsync();
@@ -194,13 +287,21 @@ internal sealed partial class PrintDialog : Window
         catch (Exception ex) when (IsOutputError(ex))
         {
             (_pdf, _count) = ([], 0);
-            problem = "プレビューを作成できませんでした。" + ex.Message;
+            _problem = "プレビューを作成できませんでした。" + ex.Message;
         }
         finally
         {
             _working = false;
-            if (!_closed) UpdateState(problem);
+            if (!_closed) UpdateState();
         }
+    }
+
+    private async Task<byte[]> CreatePdfAsync(CoreWebView2PrintSettings settings)
+    {
+        using var stream = await _document.CoreWebView2.PrintToPdfStreamAsync(settings);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        return buffer.ToArray();
     }
 
     private CoreWebView2PrintSettings CreateSettings(PrintLayout layout)
@@ -211,6 +312,7 @@ internal sealed partial class PrintDialog : Window
         settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = Margin16;
         settings.ShouldPrintBackgrounds = true;
         settings.ShouldPrintHeaderAndFooter = false;
+        settings.PageRanges = _selection ?? "";
         return settings;
     }
 
@@ -252,8 +354,13 @@ internal sealed partial class PrintDialog : Window
         _pages.Text = _count == 0 ? "" : $"{_page} / {_count}";
         _back.IsEnabled = !_working && _page > 1;
         _next.IsEnabled = !_working && _page < _count;
-        _output.IsEnabled = !_working && _count > 0 && _target.IsEnabled;
-        _status.Text = status ?? "";
+        // PDFでは使わない項目を無効にして、出力に影響する設定だけを選べるようにする。
+        _amount.IsEnabled = _color.IsEnabled = !IsPdf;
+        _range.Visibility = _rangeHint.Visibility = _scope.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        _output.Content = IsPdf ? "保存" : "印刷";
+        _output.IsEnabled = !_working && !_typing.IsEnabled && _count > 0 && _target.IsEnabled && (IsPdf || Copies is not null);
+        if (!IsPdf && Copies is null) status ??= $"印刷部数を 1〜{MaxCopies} で指定してください。";
+        _status.Text = status ?? _problem ?? "";
     }
 
     private async Task OutputAsync()
@@ -340,6 +447,8 @@ internal sealed partial class PrintDialog : Window
             {
                 var settings = CreateSettings(Layout);
                 settings.PrinterName = printer;
+                settings.Copies = Copies ?? 1;
+                settings.ColorMode = _color.SelectedIndex == 1 ? CoreWebView2PrintColorMode.Grayscale : CoreWebView2PrintColorMode.Color;
                 var status = await _document.CoreWebView2.PrintAsync(settings);
                 if (status == CoreWebView2PrintStatus.Succeeded) return true;
                 problem = status == CoreWebView2PrintStatus.PrinterUnavailable

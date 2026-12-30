@@ -42,6 +42,7 @@ public partial class MainWindow : Window
             CloseRecovery();
             _editor?.Dispose();
             _viewer?.Dispose();
+            _diagrams.Dispose();
         };
 
         ApplyPalette();
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
         Overflow.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private readonly DiagramRenderer _diagrams = new();
     private SourceEditor? _editor;
     private bool _composing;
     private bool _restoringMode;
@@ -248,7 +250,7 @@ public partial class MainWindow : Window
             if (revision != _revision || !IsLoaded) return;
             var dark = _dark;
             string source = tab.Source;
-            string html = await Task.Run(() => MarkdownPreview.Render(source, Path.GetDirectoryName(tab.FilePath), dark, includeLines: true));
+            string html = await RenderAsync(source, Path.GetDirectoryName(tab.FilePath), dark);
             if (revision != _revision || !IsLoaded) return;
             _viewer ??= new MarkdownViewer();
             PreviewHost.Content = _viewer;
@@ -273,13 +275,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task<string> RenderAsync(string source, string? directory, bool dark, PrintLayout? print = null)
+    {
+        var codes = await Task.Run(() => MarkdownPreview.GetDiagrams(source));
+        var diagrams = await _diagrams.RenderAsync(codes, dark);
+        return await Task.Run(() => MarkdownPreview.Render(source, directory, dark, print is null, print, diagrams));
+    }
+
     // 未保存の変更を含む現在の内容を、配色にかかわらず白背景で出力する。
     private void PrintDocument(object sender, RoutedEventArgs e)
     {
         if (_composing || Tabs.SelectedItem is not DocumentTab tab) return;
         string source = tab.Source;
         var directory = Path.GetDirectoryName(tab.FilePath);
-        new PrintDialog(this, tab.Document.Name, directory, layout => MarkdownPreview.Render(source, directory, print: layout)).ShowDialog();
+        new PrintDialog(this, tab.Document.Name, directory, layout => RenderAsync(source, directory, false, layout)).ShowDialog();
     }
 
     private void NewTab(object sender, RoutedEventArgs e)

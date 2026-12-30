@@ -24,8 +24,29 @@ public static class MarkdownPreview
         .UseFootnotes()
         .Build();
 
+    /// <summary>文書に含まれるMermaidの記述。Renderに渡す図を作るために使う。</summary>
+    public static IReadOnlyList<string> GetDiagrams(string source) =>
+        source.Contains("mermaid", StringComparison.OrdinalIgnoreCase)
+            ? [.. Markdig.Markdown.Parse(source, Pipeline).Descendants<CodeBlock>().Where(MarkdownDiagram.IsDiagram).Select(MarkdownDiagram.GetCode)]
+            : [];
+
+    private static string GetCodeColors(bool dark)
+    {
+        var (keyword, text, number, comment, title, type) = dark
+            ? ("#e3a6ef", "#9bdba0", "#f3b27a", "#a3b1b6", "#9cc4ff", "#f0d08a")
+            : ("#8a2f7d", "#0b6b2e", "#9a4a00", "#56656a", "#1f55a5", "#735000");
+        return $$"""
+            .hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-section,.hljs-name{color:{{keyword}}}
+            .hljs-string,.hljs-regexp,.hljs-addition,.hljs-attribute{color:{{text}}}
+            .hljs-number,.hljs-symbol,.hljs-meta,.hljs-deletion{color:{{number}}}
+            .hljs-comment,.hljs-quote{color:{{comment}}}
+            .hljs-title,.hljs-selector-id,.hljs-selector-class{color:{{title}}}
+            .hljs-type,.hljs-built_in,.hljs-attr,.hljs-variable,.hljs-template-variable{color:{{type}}}
+            """;
+    }
+
     public static string Render(string source, string? directory = null, bool dark = false, bool includeLines = false,
-        PrintLayout? print = null)
+        PrintLayout? print = null, IReadOnlyDictionary<string, DiagramImage>? diagrams = null)
     {
         var document = Markdig.Markdown.Parse(source, Pipeline);
         if (includeLines) AddLines(document, source);
@@ -33,6 +54,7 @@ public static class MarkdownPreview
         var renderer = new HtmlRenderer(writer);
         Pipeline.Setup(renderer);
         renderer.ObjectRenderers.Replace<LinkInlineRenderer>(new SafeLinkRenderer(directory));
+        if (diagrams is not null) renderer.ObjectRenderers.Replace<CodeBlockRenderer>(new DiagramBlockRenderer(diagrams));
         renderer.Render(document);
         var colors = dark ? "background:#1e282c;color:#f5f5f5;--accent:#56decf" :
             "background:white;color:#172f36;--accent:#005d54";
@@ -48,6 +70,8 @@ public static class MarkdownPreview
             table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #80999788;padding:6px 14px}
             ::highlight(sumi-match){background:#ffe27a;color:#172f36}::highlight(sumi-current){background:#ff9f45;color:#172f36}
             img{max-width:100%}a,.link{color:var(--accent);text-decoration:underline}
+            .diagram{margin:1em 0;text-align:center}.diagram img{height:auto}.problem{border-left:4px solid #c2571a;padding:1px 16px}
+            {{GetCodeColors(dark)}}
             {{(print is null ? "" : GetPrintStyle(print))}}
             </style></head><body>{{writer}}</body></html>
             """;
@@ -58,7 +82,7 @@ public static class MarkdownPreview
         body{max-width:none;padding:0;font-size:14px;line-height:1.7}
         pre{overflow:visible;white-space:pre-wrap;box-decoration-break:clone}
         table{display:table}
-        h1,h2,h3,h4,h5,h6{break-after:avoid}tr,img{break-inside:avoid}img{max-height:250mm}
+        h1,h2,h3,h4,h5,h6{break-after:avoid}tr,img{break-inside:avoid}img{max-height:240mm}
         """;
 
     // モード切替時の位置合わせに使う。脚注は末尾へ移動して表示されるため除く。
