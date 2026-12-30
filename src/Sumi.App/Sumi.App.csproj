@@ -5,13 +5,49 @@
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>sumi</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>Sumi Editor - 澄エディタ</Product>
+    <Company>sumi-editor</Company>
+    <Copyright>Copyright (c) 2026 sumi-editor</Copyright>
     <RootNamespace>Sumi.App</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" GeneratePathProperty="true" />
     <ProjectReference Include="..\Sumi.Core\Sumi.Core.csproj" />
     <ProjectReference Include="..\Sumi.Markdown\Sumi.Markdown.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../Sumi.Web/dist/source.js" LogicalName="Sumi.Source.js" />
+    <EmbeddedResource Include="../Sumi.Web/position.js" LogicalName="Sumi.Position.js" />
+    <EmbeddedResource Include="../Sumi.Web/dom-search.js" LogicalName="Sumi.DomSearch.js" />
+    <EmbeddedResource Include="../Sumi.Web/dist/diagram.js" LogicalName="Sumi.Diagram.js" />
+    <EmbeddedResource Include="../Sumi.Web/dist/code-colors.js" LogicalName="Sumi.CodeColors.js" />
+    <Content Include="../../help/help.md" Link="help/help.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../licenses/*.txt" Link="licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Sumi.Web/dist/NOTICE.txt" Link="licenses/Editor-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="licenses/WebView2-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="licenses/WebView2-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild"
+          Inputs="../Sumi.Web/task-list.js;../Sumi.Web/diagram.js;../Sumi.Web/code-colors.js;../Sumi.Web/dom-search.js;../Sumi.Web/text-changes.js;../Sumi.Web/position.js;../Sumi.Web/rich.js;../Sumi.Web/source.js;../Sumi.Web/line-breaks.js;../Sumi.Web/build.mjs;../Sumi.Web/package-lock.json;../Sumi.Web/package.json"
+          Outputs="../Sumi.Web/dist/source.js;../Sumi.Web/dist/diagram.js;../Sumi.Web/dist/code-colors.js;../Sumi.Web/dist/NOTICE.txt">
+    <Exec WorkingDirectory="../Sumi.Web" Command="npm ci --ignore-scripts --no-fund --no-audit" />
+    <Exec WorkingDirectory="../Sumi.Web" Command="node build.mjs" />
+  </Target>
+
+  <!-- 同梱する.NETのライセンス文書を、実際に使った版の部品から取り込む。 -->
+  <Target Name="PublishRuntimeLicenses" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <!-- 使っていないASP.NET Coreは同梱されない。 -->
+      <ResolvedRuntimePack Remove="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.AspNetCore.App'" />
+      <RuntimeLicense Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE*" Pack="%(ResolvedRuntimePack.FrameworkName)" />
+      <RuntimeLicense Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES*" Pack="%(ResolvedRuntimePack.FrameworkName)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeLicense)" DestinationFiles="@(RuntimeLicense->'$(PublishDir)licenses/%(Pack)-%(Filename).txt')" />
+  </Target>
 </Project>
