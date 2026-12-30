@@ -7,6 +7,7 @@ import { Plugin, Selection, TextSelection } from "@tiptap/pm/state"
 import { isolateHistory } from "@codemirror/commands"
 import { ordered } from "./position.js"
 import { textChanges } from "./text-changes.js"
+import { taskListSource } from "./task-list.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
@@ -72,6 +73,17 @@ const PreservingKit = StarterKit.extend({
   }
 })
 
+// 標準の処理は段落ごとに残りの全文を調べるため、長い文書ではタスクリストの範囲だけを渡す。
+const BoundedTaskList = TaskList.extend({
+  markdownTokenizer: {
+    ...TaskList.config.markdownTokenizer,
+    tokenize(source, tokens, lexer) {
+      const part = taskListSource(source)
+      return part ? TaskList.config.markdownTokenizer.tokenize.call(this, part, tokens, lexer) : undefined
+    }
+  }
+})
+
 const guard = Extension.create({
   name: "preserveMarkdown",
   addProseMirrorPlugins() {
@@ -108,7 +120,7 @@ const editor = new Editor({
       undoRedo: false, trailingNode: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false }
     }),
-    TableKit, TaskList, TaskItem, Markdown, localImage, protectedBlock, guard
+    TableKit, BoundedTaskList, TaskItem, Markdown, localImage, protectedBlock, guard
   ],
   editorProps: {
     attributes: { "aria-label": "Markdown リッチ編集", spellcheck: "false" },
@@ -226,6 +238,11 @@ export function openRich(id, text, commit, cursor, reveal = true) {
   sync = commit
   if (cursor) editor.commands.setTextSelection(cursor)
   editor.commands.focus(null, { scrollIntoView: reveal })
+}
+
+// 前回のリッチ編集から原文が変わっていなければ、組み立て直さずに表示できる。
+export function hasRich(id, text) {
+  return owner === id && text === blocks.map(block => block.raw + block.gap).join("")
 }
 
 export function richPosition() {

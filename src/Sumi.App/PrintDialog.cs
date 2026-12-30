@@ -27,13 +27,7 @@ internal sealed partial class PrintDialog : Window
     private readonly Func<PrintLayout, Task<string>> _render;
     // 変換用の画面は文書のスクリプトと外部取得を禁じた閲覧画面と同じものを使う。
     private readonly MarkdownViewer _document = new() { Width = 1, Height = 1, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-    private readonly WebView2 _preview = new()
-    {
-        CreationProperties = new CoreWebView2CreationProperties
-        {
-            UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SumiEditor", "Preview")
-        }
-    };
+    private readonly WebView2 _preview = new();
     private readonly ComboBox _target = CreateList();
     private readonly ComboBox _paper = CreateList("縦", "横");
     private readonly TextBox _copies = new() { Text = "1", Width = 120, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 5, 8, 5) };
@@ -319,12 +313,13 @@ internal sealed partial class PrintDialog : Window
     private async Task InitializePreviewAsync()
     {
         if (_preview.CoreWebView2 != null) return;
-        await _preview.EnsureCoreWebView2Async();
+        await _preview.EnsureCoreWebView2Async(await WebData.CreateEnvironmentAsync());
         var core = _preview.CoreWebView2!;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsReputationCheckingRequired = false;
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.HiddenPdfToolbarItems = Enum.GetValues<CoreWebView2PdfToolbarItems>().Aggregate((all, item) => all | item);
         core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Page, StringComparison.Ordinal);

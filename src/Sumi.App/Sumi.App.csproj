@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild"
-          Inputs="../Sumi.Web/diagram.js;../Sumi.Web/code-colors.js;../Sumi.Web/dom-search.js;../Sumi.Web/text-changes.js;../Sumi.Web/position.js;../Sumi.Web/rich.js;../Sumi.Web/source.js;../Sumi.Web/line-breaks.js;../Sumi.Web/build.mjs;../Sumi.Web/package-lock.json;../Sumi.Web/package.json"
+          Inputs="../Sumi.Web/task-list.js;../Sumi.Web/diagram.js;../Sumi.Web/code-colors.js;../Sumi.Web/dom-search.js;../Sumi.Web/text-changes.js;../Sumi.Web/position.js;../Sumi.Web/rich.js;../Sumi.Web/source.js;../Sumi.Web/line-breaks.js;../Sumi.Web/build.mjs;../Sumi.Web/package-lock.json;../Sumi.Web/package.json"
           Outputs="../Sumi.Web/dist/source.js;../Sumi.Web/dist/diagram.js;../Sumi.Web/dist/code-colors.js;../Sumi.Web/dist/NOTICE.txt">
     <Exec WorkingDirectory="../Sumi.Web" Command="npm ci --ignore-scripts --no-fund --no-audit" />
     <Exec WorkingDirectory="../Sumi.Web" Command="node build.mjs" />

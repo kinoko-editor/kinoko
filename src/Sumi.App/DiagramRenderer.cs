@@ -86,12 +86,12 @@ internal sealed class DiagramRenderer : IDisposable
 
     private async Task StartAsync()
     {
-        var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SumiEditor", "Diagram"));
+        var environment = await WebData.CreateEnvironmentAsync();
         _controller = await environment.CreateCoreWebView2ControllerAsync(MessageWindow);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var core = _controller.CoreWebView2;
         core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsReputationCheckingRequired = false;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.NavigationStarting += (_, e) => e.Cancel = e.Uri != Origin;

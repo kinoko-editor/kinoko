@@ -19,7 +19,7 @@
     "type": "module",
     "scripts": {
         "build": "node build.mjs",
-        "test": "node --test line-breaks.test.js position.test.js text-changes.test.js"
+        "test": "node --test line-breaks.test.js position.test.js text-changes.test.js task-list.test.js"
     },
     "devDependencies": {
         "esbuild": "0.28.2"

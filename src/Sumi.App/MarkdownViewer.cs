@@ -20,15 +20,6 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
     private (double Requested, double Actual) _position;
     private Task? _initialization;
 
-    public MarkdownViewer()
-    {
-        CreationProperties = new CoreWebView2CreationProperties
-        {
-            UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "SumiEditor", "Preview")
-        };
-    }
-
     private const string AnchorScript = """
         const anchors = ordered([...document.querySelectorAll("[data-line]")].flatMap(element => {
           const box = element.getBoundingClientRect()
@@ -94,6 +85,7 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
         _loaded.TrySetResult();
         var loaded = _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _address = $"{Page}?{++_request}";
+        CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
         CoreWebView2.Navigate(_address);
         await loaded.Task;
         if (loaded != _loaded) return;
@@ -106,12 +98,25 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
         if (loaded == _loaded) _position = (line, actual);
     }
 
+    /// <summary>編集中は文書の表示を手放し、メモリを空ける。次の閲覧では必ずDisplayAsyncで表示し直す。</summary>
+    public void Release()
+    {
+        if (CoreWebView2 is null || _page.Length == 0) return;
+        _loaded.TrySetResult();
+        _loaded = new();
+        _page = [];
+        _address = $"{Page}?{++_request}";
+        CoreWebView2.Navigate(_address);
+        CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+    }
+
     private async Task InitializeAsync()
     {
-        await EnsureCoreWebView2Async();
+        await EnsureCoreWebView2Async(await WebData.CreateEnvironmentAsync());
         var core = CoreWebView2;
         core.Settings.IsScriptEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsReputationCheckingRequired = false;
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreDevToolsEnabled = false;

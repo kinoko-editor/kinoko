@@ -7,7 +7,7 @@ import { markdown } from "@codemirror/lang-markdown"
 import { source, lineBreaks } from "./line-breaks.js"
 
 import {
-  openRich, richElement, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
+  openRich, hasRich, richElement, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
   richDocument, richSegments, richRange, replaceRich
 } from "./rich.js"
 import { paint, reveal } from "./dom-search.js"
@@ -78,7 +78,11 @@ function restoreRich() {
   const { doc, selection } = view.state
   const link = links.get(current)
   const known = link?.doc === doc && link.source.eq(selection)
-  openRich(current, doc.toString(), value => updateSource(view, value, composing), known ? link : undefined, false)
+  const text = doc.toString()
+  if (hasRich(current, text)) {
+    if (known) selectRich(link.from, link.to)
+    richElement().focus({ preventScroll: true })
+  } else openRich(current, text, value => updateSource(view, value, composing), known ? link : undefined, false)
   if (!known) selectRich(toRich(selection.main.from), toRich(selection.main.to))
   links.set(current, { doc, source: selection, ...richPosition() })
 }

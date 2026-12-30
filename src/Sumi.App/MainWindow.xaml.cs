@@ -4,6 +4,7 @@ using Sumi.Markdown;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using System.Windows.Media;
 
 namespace Sumi.App;
@@ -229,6 +230,8 @@ public partial class MainWindow : Window
 
                 _editor.ShowTab(tab, _dark);
                 (_shown, _shownInViewer) = (tab, false);
+                _viewer?.Release();
+                ReleaseLargeText(tab);
                 if (!SearchPanel.IsKeyboardFocusWithin) _editor.Focus();
                 await RefreshToolsAsync();
             }
@@ -237,7 +240,7 @@ public partial class MainWindow : Window
             {
                 if (revision != _revision || !IsLoaded) return;
                 SourceHost.Visibility = Visibility.Collapsed;
-                MessageBox.Show(this, ex.Message, "編集画面を開始できませんでした");
+                MessageBox.Show(this, WebData.Describe(ex), "編集画面を開始できませんでした");
             }
             return;
         }
@@ -262,6 +265,8 @@ public partial class MainWindow : Window
             _viewer.ZoomFactor = _model.Zoom / 100.0;
             (_shown, _shownInViewer) = (tab, true);
             await RefreshToolsAsync();
+            ReleaseLargeText(tab);
+            if (revision == _revision) await PrepareEditorAsync();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException
             or System.Runtime.InteropServices.COMException or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
@@ -271,7 +276,7 @@ public partial class MainWindow : Window
             _shown = null;
             _viewer?.Dispose();
             _viewer = null;
-            MessageBox.Show(this, ex.Message, "閲覧画面を表示できませんでした");
+            MessageBox.Show(this, WebData.Describe(ex), "閲覧画面を表示できませんでした");
         }
     }
 
@@ -289,6 +294,34 @@ public partial class MainWindow : Window
         string source = tab.Source;
         var directory = Path.GetDirectoryName(tab.FilePath);
         new PrintDialog(this, tab.Document.Name, directory, layout => RenderAsync(source, directory, false, layout)).ShowDialog();
+    }
+
+    // 大きな文書の受け渡しで使った文字列は、次の回収まで数十MB残り続ける。操作が落ち着いてから返す。
+    private void ReleaseLargeText(DocumentTab tab)
+    {
+        if (tab.Source.Length < 200_000) return;
+        Dispatcher.InvokeAsync(() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true), DispatcherPriority.ApplicationIdle);
+    }
+
+    // 初めて編集に切り替えるときに待たせないよう、閲覧の表示が済んでから編集画面を用意しておく。
+    private async Task PrepareEditorAsync()
+    {
+        if (_editor != null) return;
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        if (_editor != null || !IsLoaded || SourceHost.Visibility == Visibility.Visible) return;
+        try
+        {
+            _editor = CreateEditor();
+            SourceHost.Content = _editor;
+            SourceHost.Visibility = Visibility.Hidden;
+            await _editor.InitializeEditorAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or TimeoutException
+            or System.Runtime.InteropServices.COMException or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
+        {
+            // 閲覧は続けられるため、案内は実際に編集へ切り替えたときに出す。
+            System.Diagnostics.Trace.TraceWarning("編集画面を準備できません: " + ex.GetType().Name);
+        }
     }
 
     private void NewTab(object sender, RoutedEventArgs e)

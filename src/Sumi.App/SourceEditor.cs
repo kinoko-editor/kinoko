@@ -55,20 +55,12 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
     public event Action<bool>? CompositionChanged;
     public event Action<string>? Shortcut;
 
-    public SourceEditor()
-    {
-        CreationProperties = new CoreWebView2CreationProperties
-        {
-            UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "SumiEditor", "Source")
-        };
-    }
-
     private async Task InitializeAsync()
     {
-        await EnsureCoreWebView2Async();
+        await EnsureCoreWebView2Async(await WebData.CreateEnvironmentAsync());
         var core = CoreWebView2;
         core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsReputationCheckingRequired = false;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.IsZoomControlEnabled = false;
