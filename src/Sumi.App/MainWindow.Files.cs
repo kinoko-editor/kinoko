@@ -62,17 +62,18 @@ public partial class MainWindow : IDocumentPrompts
 
     public async Task OpenFilesAsync(IEnumerable<string> paths) => await RunFileOperationAsync(async () =>
     {
-        foreach (var path in paths)
-        {
-            var next = path;
-            while (!await OpenPathAsync(next))
-            {
-                var dialog = new OpenFileDialog { Filter = FileFilter };
-                if (dialog.ShowDialog(this) != true) break;
-                next = dialog.FileName;
-            }
-        }
+        foreach (var path in paths) await OpenOrChooseAsync(path);
     });
+
+    private async Task OpenOrChooseAsync(string path)
+    {
+        while (!await OpenPathAsync(path))
+        {
+            var dialog = new OpenFileDialog { Filter = FileFilter };
+            if (dialog.ShowDialog(this) != true) return;
+            path = dialog.FileName;
+        }
+    }
 
     /// <returns>別のファイルを選び直す場合だけfalse。</returns>
     private async Task<bool> OpenPathAsync(string path)
@@ -84,6 +85,7 @@ public partial class MainWindow : IDocumentPrompts
             {
                 Tabs.SelectedItem = opened;
                 Tabs.ScrollIntoView(opened);
+                UpdateRecent(recent => recent.Add(path));
                 return true;
             }
             if (Path.GetExtension(path).ToLowerInvariant() is not (".md" or ".markdown"))
@@ -93,6 +95,7 @@ public partial class MainWindow : IDocumentPrompts
             document.Load(path, content);
             var tab = new DocumentTab(document) { Mode = "閲覧" };
             AddTab(tab);
+            UpdateRecent(recent => recent.Add(path));
             return true;
         }
         catch (Exception ex) when (DocumentWorkflow.IsFileError(ex))
@@ -137,8 +140,12 @@ public partial class MainWindow : IDocumentPrompts
     {
         if (Tabs.SelectedItem is not DocumentTab tab) return;
         var path = tab.FilePath;
+        bool saved = await save(tab.Document);
+        if (!tab.IsDirty) await ForgetRecoveryAsync(tab.Document);
+        if (!saved || tab.FilePath == path) return;
+        UpdateRecent(recent => recent.Add(tab.FilePath!));
         // 保存先が変わると、相対参照の画像を表示できる範囲も変わる。
-        if (await save(tab.Document) && tab.FilePath != path && Tabs.SelectedItem == tab) RefreshPreview();
+        if (Tabs.SelectedItem == tab) RefreshPreview();
     });
 
     private async void CloseTab(object sender, RoutedEventArgs e)
@@ -147,7 +154,9 @@ public partial class MainWindow : IDocumentPrompts
         if (tab is null) return;
         await RunFileOperationAsync(async () =>
         {
-            if (await _workflow.ConfirmCloseAsync([tab.Document])) RemoveTab(tab);
+            if (!await _workflow.ConfirmCloseAsync([tab.Document])) return;
+            RemoveTab(tab);
+            await ForgetRecoveryAsync(tab.Document);
         });
     }
 
@@ -173,7 +182,13 @@ public partial class MainWindow : IDocumentPrompts
         Dispatcher.InvokeAsync(async () =>
         {
             await RunFileOperationAsync(async () =>
-                _closeConfirmed = await _workflow.ConfirmCloseAsync([.. _model.Tabs.Select(t => t.Document)]));
+            {
+                if (!await _workflow.ConfirmCloseAsync([.. _model.Tabs.Select(t => t.Document)])) return;
+                // 破棄を選んだ文書を、次回の起動時に復元候補として出さない。
+                _recoveryTimer?.Stop();
+                foreach (var tab in _model.Tabs) await ForgetRecoveryAsync(tab.Document);
+                _closeConfirmed = true;
+            });
             if (_closeConfirmed) Close();
         });
     }

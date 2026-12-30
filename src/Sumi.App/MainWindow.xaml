@@ -127,6 +127,11 @@
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE838;" />
                         </MenuItem.Icon>
                     </MenuItem>
+                    <MenuItem FontSize="12" Header="最近開いたファイル…" Click="OpenRecent">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE81C;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
                     <MenuItem FontSize="12" Header="保存" InputGestureText="Ctrl+S" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="SaveDocument">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE74E;" />
@@ -469,6 +474,7 @@
             </DockPanel.Resources>
             <TextBlock Text="{Binding SelectedItem.Name, ElementName=Tabs}" />
             <TextBlock Text="{Binding SelectedItem.Status, ElementName=Tabs}" />
+            <TextBlock x:Name="RecoveryWarning" Visibility="Collapsed" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <TextBlock Text="{Binding SelectedItem.Details, ElementName=Tabs}" />
                 <Button Content="−" Click="ZoomOut" AutomationProperties.Name="縮小" />

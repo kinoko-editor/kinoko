@@ -84,6 +84,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public DocumentTab CreateTab()
     {
         if (Tabs.Count == 0) _number = 0;
-        return new DocumentTab(new Document($"無題 {++_number}"));
+        string name;
+        // 復元した新規文書と同じ名前を付けない。
+        do name = $"無題 {++_number}";
+        while (Tabs.Any(tab => tab.Document.Name == name));
+        return new DocumentTab(new Document(name));
     }
 }

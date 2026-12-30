@@ -3,7 +3,8 @@ namespace Sumi.Core;
 /// <summary>編集画面に依存しない文書の状態。原文と最後に保存した内容を管理する。</summary>
 public sealed class Document(string name)
 {
-    private string _saved = "";
+    // 復元した文書は保存済みの内容が分からないため、nullとして常に未保存とみなす。
+    private string? _saved = "";
 
     public string Name { get; private set; } = name;
     public string Text { get; private set; } = "";
@@ -32,6 +33,14 @@ public sealed class Document(string name)
         Text = _saved = content.Text;
         Changed?.Invoke();
         Reloaded?.Invoke();
+    }
+
+    public void Restore(RecoveryEntry entry)
+    {
+        (Name, Path, Encoding, Stamp, IsLossless, Text) =
+            (entry.Name, entry.Path, entry.Encoding, entry.Stamp, entry.IsLossless, entry.Text);
+        _saved = null;
+        Changed?.Invoke();
     }
 
     /// <summary>書き込んだ時点の本文を記録する。保存中の入力は未保存のまま残る。</summary>

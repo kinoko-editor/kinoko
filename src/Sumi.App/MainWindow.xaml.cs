@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => Application.Current.SessionEnding -= OnSessionEnding;
         Closed += (_, _) =>
         {
+            CloseRecovery();
             _editor?.Dispose();
             _viewer?.Dispose();
         };
@@ -125,6 +126,7 @@ public partial class MainWindow : Window
         editor.CompositionChanged += active =>
         {
             _composing = active;
+            _beforeComposition = active && Tabs.SelectedItem is DocumentTab composed ? (composed, composed.Source) : null;
             if (active) return;
             var requested = _pendingMode;
             SetPendingMode(null);
