@@ -1,0 +1,101 @@
+using Markdig;
+using Markdig.Renderers;
+using Markdig.Renderers.Html.Inlines;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+
+namespace Sumi.Markdown;
+
+public static class MarkdownPreview
+{
+    private const int MaxImageBytes = 20 * 1024 * 1024;
+
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+        .DisableHtml()
+        .UsePipeTables()
+        .UseTaskLists()
+        .UseEmphasisExtras()
+        .UseFootnotes()
+        .Build();
+
+    public static string Render(string source, string? directory = null, bool dark = false)
+    {
+        var document = Markdig.Markdown.Parse(source, Pipeline);
+        using var writer = new StringWriter();
+        var renderer = new HtmlRenderer(writer);
+        Pipeline.Setup(renderer);
+        renderer.ObjectRenderers.Replace<LinkInlineRenderer>(new SafeLinkRenderer(directory));
+        renderer.Render(document);
+        var colors = dark ? "background:#1e282c;color:#f5f5f5;--accent:#56decf" :
+            "background:white;color:#172f36;--accent:#005d54";
+        return $$"""
+            <!doctype html><html lang="ja"><head><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+            <style>
+            body{ {{colors}};font:16px/1.9 "Yu Gothic UI",sans-serif;margin:0 auto;max-width:780px;padding:24px 32px 45vh;overflow-wrap:anywhere}
+            h1,h2,h3,h4,h5,h6{line-height:1.4;margin:1.5em 0 .65em}
+            h1:first-child{margin-top:0;border-bottom:1px solid #839b994a;padding-bottom:12px}
+            pre,code,th,blockquote{background:#80ada51c}pre{overflow:auto;padding:16px;border-radius:6px}
+            blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:1px 16px}
+            table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #80999788;padding:6px 14px}
+            img{max-width:100%}a,.link{color:var(--accent);text-decoration:underline}
+            </style></head><body>{{writer}}</body></html>
+            """;
+    }
+
+    private sealed class SafeLinkRenderer(string? directory) : LinkInlineRenderer
+    {
+        protected override void Write(HtmlRenderer renderer, LinkInline link)
+        {
+            if (!link.IsImage)
+            {
+                renderer.Write("<span class=\"link\">");
+                renderer.WriteChildren(link);
+                renderer.Write("</span>");
+                return;
+            }
+
+            var image = ReadImage(directory, link.Url);
+            renderer.Write(image is null ? "<span>［画像：" : $"<img src=\"{image}\" alt=\"");
+            renderer.WriteEscape(string.Concat(link.OfType<LiteralInline>().Select(part => part.Content.ToString())));
+            renderer.Write(image is null ? "］</span>" : "\" />");
+        }
+    }
+
+    public static string? ReadImage(string? directory, string? url)
+    {
+        if (directory is null || string.IsNullOrWhiteSpace(url) || !OperatingSystem.IsWindows()) return null;
+        try
+        {
+            var path = Uri.UnescapeDataString(url).Replace('/', '\\');
+            if (Path.IsPathRooted(path) || path.Contains(':')) return null;
+            var root = new DirectoryInfo(directory);
+            if (root.Root.FullName.StartsWith(@"\\") || new DriveInfo(root.Root.FullName).DriveType != DriveType.Fixed)
+                return null;
+
+            var current = root.Root.FullName;
+            foreach (var part in Path.GetRelativePath(current, root.FullName).Split('\\').Concat(path.Split('\\')))
+            {
+                if (part == ".") continue;
+                if (part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ')) return null;
+                current = Path.Combine(current, part);
+                if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint)) return null;
+            }
+
+            var format = Path.GetExtension(current).ToLowerInvariant() switch
+            {
+                ".png" => "png",
+                ".jpg" or ".jpeg" => "jpeg",
+                ".gif" => "gif",
+                ".webp" => "webp",
+                _ => null
+            };
+            if (format is null || new FileInfo(current).Length > MaxImageBytes) return null;
+            return $"data:image/{format};base64,{Convert.ToBase64String(File.ReadAllBytes(current))}";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+}

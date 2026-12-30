@@ -1,0 +1,25 @@
+{
+    "private": true,
+    "name": "sumi-web",
+    "dependencies": {
+        "@codemirror/commands": "6.11.2",
+        "@codemirror/lang-markdown": "6.5.3",
+        "@codemirror/state": "6.7.6",
+        "@codemirror/view": "6.44.5",
+        "@tiptap/core": "3.35.3",
+        "@tiptap/extension-list": "3.35.3",
+        "@tiptap/extension-table": "3.35.3",
+        "@tiptap/markdown": "3.35.3",
+        "@tiptap/pm": "3.35.3",
+        "@tiptap/starter-kit": "3.35.3",
+        "codemirror": "6.0.2"
+    },
+    "type": "module",
+    "scripts": {
+        "build": "node build.mjs",
+        "test": "node --test line-breaks.test.js"
+    },
+    "devDependencies": {
+        "esbuild": "0.28.2"
+    }
+}
