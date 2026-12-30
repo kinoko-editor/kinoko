@@ -267,7 +267,12 @@
                     </MenuItem>
                 </MenuItem>
                 <MenuItem Header="ヘルプ(_H)">
-                    <MenuItem FontSize="12" Header="バージョン情報" IsEnabled="False">
+                    <MenuItem FontSize="12" Header="使い方" Click="OpenHelp">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE897;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem FontSize="12" Header="バージョン情報" Click="ShowVersion">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE946;" />
                         </MenuItem.Icon>
