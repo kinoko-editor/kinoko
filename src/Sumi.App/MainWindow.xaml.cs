@@ -1,6 +1,5 @@
 using System.IO;
-using System.Text;
-using Microsoft.Win32;
+using Sumi.Core;
 using Sumi.Markdown;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,6 +16,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _workflow = new DocumentWorkflow(this);
         DataContext = _model;
         Mode.SelectionChanged += OnModeChanged;
         Tabs.SelectionChanged += (_, _) =>
@@ -33,9 +33,9 @@ public partial class MainWindow : Window
             if (e.PropertyName == nameof(MainWindowViewModel.Zoom) && _viewer != null)
                 _viewer.ZoomFactor = _model.Zoom / 100.0;
         };
-        Closing += (_, e) => e.Cancel = _model.Tabs.Any(tab => tab.IsDirty) &&
-            MessageBox.Show(this, "保存機能は準備中です。未保存の変更をすべて破棄して終了しますか？",
-                "未保存の文書", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes;
+        Closing += OnClosing;
+        Application.Current.SessionEnding += OnSessionEnding;
+        Closed += (_, _) => Application.Current.SessionEnding -= OnSessionEnding;
         Closed += (_, _) =>
         {
             _editor?.Dispose();
@@ -87,9 +87,17 @@ public partial class MainWindow : Window
     private void SetPendingMode((DocumentTab Tab, string Mode)? pending)
     {
         _pendingMode = pending;
-        CompositionNotice.Visibility = pending is null ? Visibility.Collapsed : Visibility.Visible;
-        CompositionMessage.Text = pending is { } value
-            ? $"変換を確定または取り消すと、{value.Mode}に切り替わります。" : "";
+        if (pending is { } value)
+            ShowCompositionNotice($"変換を確定または取り消すと、{value.Mode}に切り替わります。");
+        else
+            CompositionNotice.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowCompositionNotice(string message)
+    {
+        CompositionNotice.Visibility = Visibility.Visible;
+        CancelSwitch.Visibility = _pendingMode is null ? Visibility.Collapsed : Visibility.Visible;
+        CompositionMessage.Text = message;
     }
 
     private void CancelPendingMode(object sender, RoutedEventArgs e) => SetPendingMode(null);
@@ -117,8 +125,10 @@ public partial class MainWindow : Window
         editor.CompositionChanged += active =>
         {
             _composing = active;
-            if (active || _pendingMode is not { } pending) return;
+            if (active) return;
+            var requested = _pendingMode;
             SetPendingMode(null);
+            if (requested is not { } pending) return;
             Dispatcher.InvokeAsync(() =>
             {
                 if (!_composing && Tabs.SelectedItem == pending.Tab)
@@ -129,7 +139,7 @@ public partial class MainWindow : Window
         {
             var document = _model.Tabs.FirstOrDefault(t => t.Id == id);
             if (document == null) return;
-            document.UpdateSource(source);
+            document.Document.Update(source);
             if (Tabs.SelectedItem == document && Mode.SelectedItem as string == "閲覧")
                 RefreshPreview();
         };
@@ -144,6 +154,8 @@ public partial class MainWindow : Window
                 case "KeyN": NewTab(this, new RoutedEventArgs()); break;
                 case "KeyW": CloseTab(this, new RoutedEventArgs()); break;
                 case "KeyO": OpenDocument(this, new RoutedEventArgs()); break;
+                case "KeyS": SaveDocument(this, new RoutedEventArgs()); break;
+                case "Shift+KeyS": SaveDocumentAs(this, new RoutedEventArgs()); break;
                 case "Tab": NextTab(this, new RoutedEventArgs()); break;
             }
         });
@@ -180,29 +192,6 @@ public partial class MainWindow : Window
 
     private MarkdownViewer? _viewer;
     private int _revision;
-
-    private async void OpenDocument(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Filter = "Markdown|*.md;*.markdown" };
-        if (dialog.ShowDialog(this) != true) return;
-        try
-        {
-            var source = await File.ReadAllTextAsync(dialog.FileName, new UTF8Encoding(false, true));
-            var tab = new DocumentTab(Path.GetFileName(dialog.FileName))
-            {
-                Source = source,
-                FilePath = dialog.FileName,
-                Mode = "閲覧"
-            };
-            _model.Tabs.Add(tab);
-            Tabs.SelectedItem = tab;
-            Tabs.ScrollIntoView(tab);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
-        {
-            MessageBox.Show(this, ex.Message, "文書を開けませんでした");
-        }
-    }
 
     private async void RefreshPreview()
     {
@@ -273,29 +262,7 @@ public partial class MainWindow : Window
 
     private void NewTab(object sender, RoutedEventArgs e)
     {
-        Tabs.SelectedItem = _model.AddTab();
-        Tabs.ScrollIntoView(Tabs.SelectedItem);
-    }
-
-    private void CloseTab(object sender, RoutedEventArgs e)
-    {
-        var tab = (sender as Button)?.DataContext as DocumentTab ?? Tabs.SelectedItem as DocumentTab;
-        if (tab is null) return;
-
-        if (tab.IsDirty && MessageBox.Show(this, $"{tab.Name} の変更を破棄して閉じますか？ 保存は現在未実装です。",
-            "未保存の文書", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-            return;
-        _editor?.ReleaseTab(tab);
-        int index = Tabs.SelectedIndex;
-        _model.Tabs.Remove(tab);
-        if (_model.Tabs.Count == 0)
-        {
-            Outline.IsChecked = false;
-            return;
-        }
-        if (Tabs.SelectedIndex < 0)
-            Tabs.SelectedIndex = Math.Min(index, _model.Tabs.Count - 1);
-        Tabs.ScrollIntoView(Tabs.SelectedItem);
+        AddTab(_model.CreateTab());
     }
 
     private void NextTab(object sender, RoutedEventArgs e)
@@ -353,6 +320,12 @@ public partial class MainWindow : Window
             }
             return;
         }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S)
+        {
+            SaveDocumentAs(sender, e);
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.Modifiers != ModifierKeys.Control) return;
         if (SourceHost.IsVisible && Mode.SelectedItem as string == "リッチ編集" &&
             e.Key is Key.Z or Key.Y && Keyboard.FocusedElement is not TextBox)
@@ -364,6 +337,7 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.O: OpenDocument(sender, e); break;
+            case Key.S: SaveDocument(sender, e); break;
             case Key.N: NewTab(sender, e); break;
             case Key.W: CloseTab(sender, e); break;
             case Key.Tab: NextTab(sender, e); break;

@@ -123,8 +123,11 @@ internal sealed class SourceEditor : WebView2
 
     public void ShowTab(DocumentTab tab, bool dark)
     {
-        var text = _loaded.TryAdd(tab.Id, Path.GetDirectoryName(tab.FilePath)) ? tab.Source : null;
-        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, rich = tab.Mode == "リッチ編集", line = tab.TopLine }));
+        var text = _loaded.ContainsKey(tab.Id) ? null : tab.Source;
+        _loaded[tab.Id] = Path.GetDirectoryName(tab.FilePath);
+        var caret = tab.Caret is { } target ? new { line = target.Line, column = target.Column } : null;
+        tab.Caret = null;
+        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, rich = tab.Mode == "リッチ編集", line = tab.TopLine, caret }));
     }
 
     public async Task<(Guid Id, double Line)?> GetPositionAsync()

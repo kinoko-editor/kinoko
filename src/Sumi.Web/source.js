@@ -117,7 +117,7 @@ window.sumiPosition = () => {
   return { id: current, line: Math.abs(line - settled.actual) < 0.01 ? settled.requested : line }
 }
 
-function show({ id, text, dark, rich: requested, line }) {
+function show({ id, text, dark, rich: requested, line, caret }) {
   const reload = current !== id || rich !== requested
   if (rich && current && reload) rememberRich()
   rich = requested
@@ -138,6 +138,11 @@ function show({ id, text, dark, rich: requested, line }) {
     return
   }
   view.focus()
+  if (caret) {
+    const target = view.state.doc.line(Math.min(caret.line, view.state.doc.lines))
+    view.dispatch({ selection: { anchor: Math.min(target.from + caret.column - 1, target.to) } })
+    line = Math.max(0, caret.line - 4)
+  }
   restoreLine(line)
 }
 
@@ -191,6 +196,11 @@ window.addEventListener("keydown", event => {
     const selection = richPosition()
     const command = event.code === "KeyY" || event.shiftKey ? redo : undo
     if (command(view)) openRich(current, view.state.doc.toString(), value => updateSource(view, value, composing), selection)
+    return
+  }
+  if (event.ctrlKey && !event.altKey && event.code === "KeyS") {
+    event.preventDefault()
+    host.postMessage({ key: event.shiftKey ? "Shift+KeyS" : "KeyS" })
     return
   }
   if (event.shiftKey) return
