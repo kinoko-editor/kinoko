@@ -6,7 +6,7 @@ on:
     branches: [chore/verify-package]
 
 permissions:
-  contents: write # リリースの下書きを作るため
+  contents: read
 
 jobs:
   package:
@@ -62,11 +62,3 @@ jobs:
             if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
           }
           finally { if (-not $app.HasExited) { $app.Kill() } }
-      # 確認に通ったZIPを、そのままリリースの下書きに添付する。公開は人の確認後に行う。
-      - name: リリースの下書き
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create v0.3.0 artifacts/KinokoEditor-0.3.0-win-x64.zip artifacts/KinokoEditor-0.3.0-win-x64.zip.sha256 --repo $env:GITHUB_REPOSITORY --draft --target b7a967cc4170bb07e48e2446d3c1828b31e2a2d1 --title 'Kinoko Editor 0.3.0' --notes '準備中'
-          if ($LASTEXITCODE -ne 0) { throw '下書きを作成できませんでした。' }
