@@ -31,6 +31,6 @@ internal static class WebData
     /// <summary>実行環境がない場合は必要なものを案内する。自動では取得しない。</summary>
     public static string Describe(Exception exception) => exception is WebView2RuntimeNotFoundException
         ? "文書の表示と編集には、Microsoft Edge WebView2 ランタイムが必要です。\n\n" +
-          "このPCでは見つかりませんでした。Microsoftの公式サイトから「WebView2 ランタイム」を入手してインストールし、Sumi Editorを起動し直してください。"
+          "このPCでは見つかりませんでした。Microsoftの公式サイトから「WebView2 ランタイム」を入手してインストールし、Kinoko Editorを起動し直してください。"
         : exception.Message;
 }
