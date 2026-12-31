@@ -10,8 +10,7 @@ namespace Kinoko.App;
 internal static class WebData
 {
     /// <summary>性能測定で新規環境を再現するときだけ、別の場所に変更する。</summary>
-    internal static string Root { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SumiEditor");
+    internal static string Root { get; set; } = DataFolder.Current;
 
     public static string Folder => Path.Combine(Root, "Web");
 

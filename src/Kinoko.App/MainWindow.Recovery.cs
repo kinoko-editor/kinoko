@@ -17,15 +17,20 @@ public partial class MainWindow
     private bool _savingRecovery;
     private (DocumentTab Tab, string Text)? _beforeComposition;
 
-    /// <summary>利用者別のデータ領域を使い始め、前回の未保存分があれば復元を案内する。</summary>
-    public async Task StartAsync(string dataFolder)
+    /// <summary>
+    /// 利用者別のデータ領域を使い始め、前回の未保存分があれば復元を案内する。
+    /// 以前の保存先を渡すと、そこに残る履歴と未保存分も引き継ぐ。
+    /// </summary>
+    public async Task StartAsync(string dataFolder, string? previousFolder = null)
     {
-        _recent = new RecentFiles(Path.Combine(dataFolder, "recent.json"));
+        _recent = new RecentFiles(Path.Combine(dataFolder, "recent.json"),
+            previousFolder is null ? null : Path.Combine(previousFolder, "recent.json"));
         try
         {
             _recovery = new RecoveryStore(Path.Combine(dataFolder, "Recovery"),
                 bytes => ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser),
-                bytes => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser));
+                bytes => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser),
+                previousFolder is null ? null : Path.Combine(previousFolder, "Recovery"));
             _recoveryTimer = new DispatcherTimer { Interval = RecoveryInterval };
             _recoveryTimer.Tick += async (_, _) => await SaveRecoveryAsync();
             _recoveryTimer.Start();
