@@ -33,6 +33,7 @@ public partial class MainWindow : IDocumentPrompts
         finally
         {
             _fileOperation = false;
+            ScheduleRequestedFiles();
         }
     }
 
@@ -177,6 +178,8 @@ public partial class MainWindow : IDocumentPrompts
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        // 終了の確認中に渡された文書は引き受けず、渡した側で開いてもらう。
+        _closing = true;
         if (_closeConfirmed || _model.Tabs.Count == 0) return;
         e.Cancel = true;
         Dispatcher.InvokeAsync(async () =>
@@ -189,7 +192,9 @@ public partial class MainWindow : IDocumentPrompts
                 foreach (var tab in _model.Tabs) await ForgetRecoveryAsync(tab.Document);
                 _closeConfirmed = true;
             });
+            _closing = _closeConfirmed;
             if (_closeConfirmed) Close();
+            else ScheduleRequestedFiles();
         });
     }
 

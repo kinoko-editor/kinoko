@@ -21,6 +21,7 @@ public partial class MainWindow : Window
         _workflow = new DocumentWorkflow(this);
         DataContext = _model;
         InitializeSearch();
+        InitializeRequests();
         Mode.SelectionChanged += OnModeChanged;
         Tabs.SelectionChanged += (_, _) =>
         {
@@ -143,6 +144,7 @@ public partial class MainWindow : Window
             ScheduleTools();
             var requested = _pendingMode;
             SetPendingMode(null);
+            ScheduleRequestedFiles();
             if (requested is not { } pending) return;
             Dispatcher.InvokeAsync(() =>
             {
