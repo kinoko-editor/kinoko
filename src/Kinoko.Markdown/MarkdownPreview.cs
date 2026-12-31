@@ -49,11 +49,13 @@ public static class MarkdownPreview
         PrintLayout? print = null, IReadOnlyDictionary<string, DiagramImage>? diagrams = null)
     {
         var document = Markdig.Markdown.Parse(source, Pipeline);
+        TableLineBreak.Apply(document);
         if (includeLines) AddLines(document, source);
         using var writer = new StringWriter();
         var renderer = new HtmlRenderer(writer);
         Pipeline.Setup(renderer);
         renderer.ObjectRenderers.Replace<LinkInlineRenderer>(new SafeLinkRenderer(directory));
+        renderer.ObjectRenderers.Add(new TableLineBreak.Renderer());
         if (diagrams is not null) renderer.ObjectRenderers.Replace<CodeBlockRenderer>(new DiagramBlockRenderer(diagrams));
         renderer.Render(document);
         var colors = dark ? "background:#1e282c;color:#f5f5f5;--accent:#56decf" :

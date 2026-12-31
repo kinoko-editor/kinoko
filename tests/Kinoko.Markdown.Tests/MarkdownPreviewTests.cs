@@ -57,6 +57,53 @@ public class MarkdownPreviewTests
         Assert.Contains("$x+y$", html);
     }
 
+    [Theory]
+    [InlineData("b<br>c", "<td>b<br />\nc</td>")]
+    [InlineData("b<br/>c", "<td>b<br />\nc</td>")]
+    [InlineData("b<BR />c", "<td>b<br />\nc</td>")]
+    [InlineData("b<br><br>c", "<td>b<br />\n<br />\nc</td>")]
+    [InlineData("**b<br>** c", "<td><strong>b<br />\n</strong> c</td>")]
+    [InlineData("[b<br>c](a.md)", "<span class=\"link\">b<br />\nc</span>")]
+    [InlineData("`x`<br>\\|", "<td><code>x</code><br />\n|</td>")]
+    public void BreaksLinesInTableCells(string cell, string expected)
+    {
+        Assert.Contains(expected, MarkdownPreview.Render($"| a |\n| --- |\n| {cell} |").ReplaceLineEndings("\n"));
+        Assert.Contains(expected.Replace("td>", "th>"), MarkdownPreview.Render($"| {cell} |\n| --- |\n| a |").ReplaceLineEndings("\n"));
+    }
+
+    [Theory]
+    [InlineData("| a |\n| --- |\n| b<br onclick=\"alert(1)\">c |", "b&lt;br onclick=&quot;alert(1)&quot;&gt;c")]
+    [InlineData("| a |\n| --- |\n| b<br class=x />c |", "b&lt;br class=x /&gt;c")]
+    [InlineData("| a |\n| --- |\n| b</br>c |", "b&lt;/br&gt;c")]
+    [InlineData("| a |\n| --- |\n| <script>alert(1)</script> |", "&lt;script&gt;alert(1)&lt;/script&gt;")]
+    [InlineData("| a |\n| --- |\n| `b<br>c` |", "<code>b&lt;br&gt;c</code>")]
+    [InlineData("| a |\n| --- |\n| b\\<br>c |", "b&lt;br&gt;c")]
+    [InlineData("| a |\n| --- |\n| b&lt;br&gt;c |", "b&lt;br&gt;c")]
+    [InlineData("| a |\n| --- |\n| ![b<br>c](x.png) |", "［画像：b&lt;br&gt;c］")]
+    [InlineData("段落<br>続き", "段落&lt;br&gt;続き")]
+    [InlineData("- 項目<br>続き", "項目&lt;br&gt;続き")]
+    [InlineData("# 見出し<br>続き", "見出し&lt;br&gt;続き")]
+    [InlineData("```\n| a |\n| --- |\n| b<br>c |\n```", "b&lt;br&gt;c")]
+    public void KeepsOtherHtmlAsText(string source, string expected)
+    {
+        var html = MarkdownPreview.Render(source);
+        Assert.Contains(expected, html);
+        Assert.DoesNotContain("<br", html);
+        Assert.DoesNotContain("<script", html);
+    }
+
+    [Fact]
+    public void KeepsOtherHtmlNextToLineBreak()
+    {
+        var html = MarkdownPreview.Render("| a |\n| --- |\n| b<br><img src=x onerror=alert(1)><br onclick=x> |").ReplaceLineEndings("\n");
+        Assert.Contains("<td>b<br />\n&lt;img src=x onerror=alert(1)&gt;&lt;br onclick=x&gt;</td>", html);
+        Assert.DoesNotContain("<img", html);
+    }
+
+    [Fact]
+    public void BreaksLinesInPrintedTables() =>
+        Assert.Contains("b<br />", MarkdownPreview.Render("| a |\n| --- |\n| b<br>c |", print: new(false, false)));
+
     [Fact]
     public void KeepsDocumentContentInert()
     {

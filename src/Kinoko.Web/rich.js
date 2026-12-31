@@ -8,6 +8,7 @@ import { isolateHistory } from "@codemirror/commands"
 import { ordered } from "./position.js"
 import { textChanges } from "./text-changes.js"
 import { taskListSource } from "./task-list.js"
+import { withoutTableBreaks } from "./table-breaks.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
@@ -179,8 +180,9 @@ function parseBlock(token, raw) {
   const unsafeImage = images.length !== raw.split("![").length - 1 ||
     images.some(match => match[1].startsWith("/") || match[1].split("/").includes(".."))
   const protect = () => ({ type: "protectedBlock", attrs: { raw } })
+  const checked = withoutTableBreaks(token, raw)
   if ((token.type !== "code" && unsafeImage) || ["html", "def"].includes(token.type) || /^(?:mermaid|math)$/i.test(token.lang ?? "") ||
-      (token.type !== "code" && /<[/!a-zA-Z]|\[\^|\$|^:::/m.test(raw))) return protect()
+      (token.type !== "code" && /<[/!a-zA-Z]|\[\^|\$|^:::/m.test(checked))) return protect()
 
   let content
   try {
