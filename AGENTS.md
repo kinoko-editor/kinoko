@@ -1,4 +1,4 @@
-# Sumi Editor - 澄エディタ 開発規約
+# Kinoko Editor - キノコエディタ 開発規約
 
 本規約はリポジトリ全体に適用する。
 
@@ -6,8 +6,8 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 正式名称 | Sumi Editor - 澄エディタ |
-| 実行ファイル名 | `sumi.exe` |
+| 正式名称 | Kinoko Editor - キノコエディタ |
+| 実行ファイル名 | `kinoko.exe` |
 | ライセンス | MIT License |
 | 対象OS | Windows 11（x64） |
 
@@ -70,18 +70,18 @@ Markdownを知らない人でも使えるMarkdownエディタを開発する。�
 以下は目標構成とする。各ディレクトリとファイルは必要になった段階で作成する。
 
 ```text
-sumi/
+kinoko/
 ├── .github/
 │   ├── workflows/
 │   └── ISSUE_TEMPLATE/
 ├── src/
-│   ├── Sumi.App/
-│   ├── Sumi.Core/
-│   ├── Sumi.Markdown/
-│   └── Sumi.Web/
+│   ├── Kinoko.App/
+│   ├── Kinoko.Core/
+│   ├── Kinoko.Markdown/
+│   └── Kinoko.Web/
 ├── tests/
-│   ├── Sumi.Core.Tests/
-│   └── Sumi.Markdown.Tests/
+│   ├── Kinoko.Core.Tests/
+│   └── Kinoko.Markdown.Tests/
 ├── docs/
 ├── help/
 ├── installer/
@@ -93,7 +93,7 @@ sumi/
 ├── SECURITY.md
 ├── LICENSE
 ├── README.md
-└── Sumi.sln
+└── Kinoko.sln
 ```
 
 ## 5. コーディング規約
