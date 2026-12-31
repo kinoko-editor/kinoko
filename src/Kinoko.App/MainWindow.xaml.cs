@@ -422,7 +422,7 @@ public partial class MainWindow : Window
 
     private void ShowVersion(object sender, RoutedEventArgs e) =>
         ChoiceDialog.Show(this, "バージョン情報", "Kinoko Editor - キノコエディタ",
-            $"バージョン {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}\n\nCopyright (c) 2026 sumi-editor\nMIT Licenseで公開しています。\n\n使用している部品のライセンスは、アプリと同じ場所にある「licenses」フォルダーで確認できます。",
+            $"バージョン {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}\n\nCopyright (c) 2026 kinoko-editor\nMIT Licenseで公開しています。\n\n使用している部品のライセンスは、アプリと同じ場所にある「licenses」フォルダーで確認できます。",
             ["閉じる"]);
 
     private void ExitApp(object sender, RoutedEventArgs e) => Close();
