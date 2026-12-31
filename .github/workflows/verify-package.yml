@@ -1,0 +1,62 @@
+# 配布物の確認用。検証ブランチだけで動かし、mainには統合しない。
+name: 配布物の確認
+
+on:
+  push:
+    branches: [chore/verify-package]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 配布用ZIPの作成
+        shell: pwsh
+        run: ./tools/package.ps1
+      - name: ZIPと製品情報の確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Get-Item artifacts/KinokoEditor-0.1.0-win-x64.zip).FullName
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.1.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/check"
+          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.1.0/kinoko.exe").VersionInfo
+          $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
+          if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KinokoEditor-verify
+          path: artifacts/KinokoEditor-0.1.0-win-x64.zip*
+          if-no-files-found: error
+          retention-days: 7
+      - name: 起動とタイトルの確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.1.0/kinoko.exe" -PassThru
+          try {
+            $title = ''
+            foreach ($i in 1..30) {
+              Start-Sleep 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "起動直後に終了しました（終了コード $($app.ExitCode)）。" }
+              $title = $app.MainWindowTitle
+              if ($title) { break }
+            }
+            "タイトル: $title"
+            if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
