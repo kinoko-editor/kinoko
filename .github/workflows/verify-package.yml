@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: 33577dd9e36132e4ec47481f5162514bb6287a12
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -35,11 +36,11 @@ jobs:
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
           $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.2.0/kinoko.exe").VersionInfo
           $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
-          if ($info.FileVersion -ne '0.2.0.0' -or ($info.ProductVersion -replace '\+.*') -ne '0.2.0') { throw '版番号が違います。' }
+          if ($info.FileVersion -ne '0.2.0.0' -or $info.ProductVersion -cne '0.2.0+33577dd9e36132e4ec47481f5162514bb6287a12') { throw '版番号が違います。' }
           if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
       - uses: actions/upload-artifact@v7
         with:
-          name: KinokoEditor-verify
+          name: KinokoEditor-release
           path: artifacts/KinokoEditor-0.2.0-win-x64.zip*
           if-no-files-found: error
           retention-days: 7
