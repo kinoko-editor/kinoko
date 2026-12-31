@@ -353,6 +353,9 @@ export function toSource(position) {
 
 export function richElement() { return editor.view.dom }
 
+// 要素に直接フォーカスすると、ブラウザーが先頭に置いたカーソルで保持中の位置が上書きされることがある。
+export function focusRich() { editor.view.focus() }
+
 function editLink(image = false) {
   const dialog = document.createElement("dialog")
   dialog.innerHTML = `<form method="dialog">
