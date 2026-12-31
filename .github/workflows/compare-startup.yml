@@ -1,0 +1,50 @@
+# 事前コンパイルの方式を比べる試作用。検証ブランチだけで動かし、mainには統合しない。
+name: 起動時間の比較
+
+on:
+  push:
+    branches: [chore/compare-startup]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 試作ZIPの作成
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory trial | Out-Null
+          foreach ($trial in @{ Name = 'A-current'; Composite = 'true' }, @{ Name = 'B-separate'; Composite = 'false' }) {
+            Remove-Item src/*/obj, src/*/bin -Recurse -Force -ErrorAction SilentlyContinue
+            # MSBuildは環境変数をプロパティとして読む。
+            $env:PublishReadyToRunComposite = $trial.Composite
+            ./tools/package.ps1
+            $name = "KinokoEditor-trial-$($trial.Name)"
+            Expand-Archive (Get-Item artifacts/*.zip) trial
+            Rename-Item (Get-Item trial/KinokoEditor-0.*) $name
+            & "$env:SystemRoot\System32\tar.exe" -a -c -f "trial/$name.zip" -C trial $name
+            if ($LASTEXITCODE -ne 0) { throw 'ZIPを作成できませんでした。' }
+          }
+          Get-ChildItem trial/*.zip | Format-Table Name, Length
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KinokoEditor-trial
+          path: trial/*.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: 起動時間の比較
+        shell: pwsh
+        run: ./tools/compare-startup.ps1 -Current trial/KinokoEditor-trial-A-current/kinoko.exe -Separate trial/KinokoEditor-trial-B-separate/kinoko.exe
