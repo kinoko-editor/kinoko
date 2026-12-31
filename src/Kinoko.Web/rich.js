@@ -1,7 +1,7 @@
 import { Editor, Node, Extension } from "@tiptap/core"
 import { StarterKit } from "@tiptap/starter-kit"
 import { TableKit } from "@tiptap/extension-table"
-import { TaskList, TaskItem } from "@tiptap/extension-list"
+import { TaskList } from "@tiptap/extension-list"
 import { Markdown } from "@tiptap/markdown"
 import { Plugin, Selection, TextSelection } from "@tiptap/pm/state"
 import { isolateHistory } from "@codemirror/commands"
@@ -9,6 +9,7 @@ import { ordered } from "./position.js"
 import { textChanges } from "./text-changes.js"
 import { taskListSource } from "./task-list.js"
 import { withoutTableBreaks } from "./table-breaks.js"
+import { NestedTaskItem } from "./task-item.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
@@ -121,7 +122,7 @@ const editor = new Editor({
       undoRedo: false, trailingNode: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false }
     }),
-    TableKit, BoundedTaskList, TaskItem, Markdown, localImage, protectedBlock, guard
+    TableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard
   ],
   editorProps: {
     attributes: { "aria-label": "Markdown リッチ編集", spellcheck: "false" },
