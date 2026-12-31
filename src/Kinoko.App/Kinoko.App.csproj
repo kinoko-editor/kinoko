@@ -9,7 +9,7 @@
     <Version>0.2.0</Version>
     <Product>Kinoko Editor - キノコエディタ</Product>
     <Company>kinoko-editor</Company>
-    <Copyright>Copyright (c) 2026 sumi-editor</Copyright>
+    <Copyright>Copyright (c) 2026 kinoko-editor</Copyright>
     <RootNamespace>Kinoko.App</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
