@@ -8,6 +8,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         var window = new MainWindow();
+        window.LoadSettings(DataFolder.Current);
         window.Show();
         await window.StartAsync(DataFolder.Current, DataFolder.Previous);
         if (e.Args.Length > 0) await window.OpenFilesAsync(e.Args);
