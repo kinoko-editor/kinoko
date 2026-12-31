@@ -113,7 +113,7 @@ flowchart LR
 
 | 保存するもの | 場所 |
 | --- | --- |
-| 最近開いたファイルの一覧 | `%LOCALAPPDATA%\KinokoEditor` |
+| 最近開いたファイルの一覧、配色の設定 | `%LOCALAPPDATA%\KinokoEditor` |
 | 復元用の控え（暗号化） | `%LOCALAPPDATA%\KinokoEditor\Recovery` |
 | 表示用の一時データ | `%LOCALAPPDATA%\KinokoEditor\Web` |
 

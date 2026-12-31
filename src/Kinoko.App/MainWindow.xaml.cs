@@ -13,6 +13,7 @@ public partial class MainWindow : Window
 {
     private readonly MainWindowViewModel _model = new();
     private bool _dark;
+    private SettingsFile? _settings;
 
     public MainWindow()
     {
@@ -49,6 +50,14 @@ public partial class MainWindow : Window
         ApplyPalette();
         SystemParameters.StaticPropertyChanged += OnSystemSettingChanged;
         Closed += (_, _) => SystemParameters.StaticPropertyChanged -= OnSystemSettingChanged;
+    }
+
+    /// <summary>前回の設定を使う。配色が途中で切り替わって見えないよう、画面を表示する前に呼ぶ。</summary>
+    public void LoadSettings(string dataFolder)
+    {
+        _settings = new SettingsFile(Path.Combine(dataFolder, "settings.json"));
+        _dark = _settings.Load().Dark;
+        ApplyPalette();
     }
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
@@ -433,6 +442,15 @@ public partial class MainWindow : Window
         _dark = !_dark;
         RefreshPreview();
         ApplyPalette();
+        try
+        {
+            _settings?.Save(new() { Dark = _dark });
+        }
+        catch (Exception ex) when (DocumentWorkflow.IsFileError(ex))
+        {
+            // 設定を書けなくても、今回の配色はそのまま使える。
+            System.Diagnostics.Trace.TraceWarning("設定を保存できません: " + ex.GetType().Name);
+        }
     }
 
     private void OnSystemSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

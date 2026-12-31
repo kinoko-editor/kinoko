@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Kinoko.Core;
 
 /// <summary>
@@ -13,10 +11,10 @@ public sealed class RecentFiles(string storePath, string? previousPath = null)
     /// <summary>新しい順の一覧。履歴が壊れている場合は空として扱う。</summary>
     public IReadOnlyList<string> Load()
     {
-        if (previousPath is null || File.Exists(storePath)) return Read(storePath);
+        if (previousPath is null || File.Exists(storePath)) return JsonFile.Read<List<string>>(storePath) ?? [];
         try
         {
-            return Read(previousPath);
+            return JsonFile.Read<List<string>>(previousPath) ?? [];
         }
         catch (Exception error) when (DocumentWorkflow.IsFileError(error))
         {
@@ -25,35 +23,9 @@ public sealed class RecentFiles(string storePath, string? previousPath = null)
         }
     }
 
-    private static IReadOnlyList<string> Read(string path)
-    {
-        try
-        {
-            return File.Exists(path) ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(path)) ?? [] : [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
-
     public void Add(string path) => Save(Load().Where(p => !DocumentWorkflow.IsSamePath(p, path)).Prepend(Path.GetFullPath(path)));
 
     public void Remove(string path) => Save(Load().Where(p => !DocumentWorkflow.IsSamePath(p, path)));
 
-    private void Save(IEnumerable<string> paths)
-    {
-        var json = JsonSerializer.Serialize(paths.Take(MaxCount).ToList());
-        Directory.CreateDirectory(Path.GetDirectoryName(storePath)!);
-        var temporary = $"{storePath}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temporary, json);
-            File.Move(temporary, storePath, true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
-    }
+    private void Save(IEnumerable<string> paths) => JsonFile.Write(storePath, paths.Take(MaxCount).ToList());
 }
