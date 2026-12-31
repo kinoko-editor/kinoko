@@ -7,7 +7,8 @@ import { Plugin, Selection, TextSelection } from "@tiptap/pm/state"
 import { isolateHistory } from "@codemirror/commands"
 import { ordered } from "./position.js"
 import { textChanges } from "./text-changes.js"
-import { taskListSource } from "./task-list.js"
+import { tokenizeTaskList } from "./task-list.js"
+import { keepsStructure } from "./list-structure.js"
 import { withoutTableBreaks } from "./table-breaks.js"
 import { NestedTaskItem } from "./task-item.js"
 
@@ -80,8 +81,7 @@ const BoundedTaskList = TaskList.extend({
   markdownTokenizer: {
     ...TaskList.config.markdownTokenizer,
     tokenize(source, tokens, lexer) {
-      const part = taskListSource(source)
-      return part ? TaskList.config.markdownTokenizer.tokenize.call(this, part, tokens, lexer) : undefined
+      return tokenizeTaskList(TaskList.config.markdownTokenizer.tokenize, source, tokens, lexer)
     }
   }
 })
@@ -193,6 +193,9 @@ function parseBlock(token, raw) {
   }
   if (content?.length !== 1) return protect()
   if (content[0].type === "localImage") return { type: "paragraph", content }
+  // 書き戻すと構造が変わるリストや引用は、編集で原文を壊さないよう保護する。
+  if (["list", "taskList", "blockquote"].includes(token.type) &&
+      !keepsStructure(raw, editor.markdown.serialize(content[0]))) return protect()
   return content[0]
 }
 
