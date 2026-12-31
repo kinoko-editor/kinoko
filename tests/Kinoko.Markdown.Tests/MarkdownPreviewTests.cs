@@ -104,6 +104,36 @@ public class MarkdownPreviewTests
     public void BreaksLinesInPrintedTables() =>
         Assert.Contains("b<br />", MarkdownPreview.Render("| a |\n| --- |\n| b<br>c |", print: new(false, false)));
 
+    [Theory]
+    [InlineData(false, DocumentStyle.LightColors)]
+    [InlineData(true, DocumentStyle.DarkColors)]
+    public void UsesStyleSharedWithEditor(bool dark, string colors)
+    {
+        var html = MarkdownPreview.Render("本文", dark: dark);
+        Assert.Contains(DocumentStyle.Get("body").ReplaceLineEndings("\n"), html.ReplaceLineEndings("\n"));
+        Assert.Contains(colors, html);
+    }
+
+    [Theory]
+    [InlineData("一行目\n二行目", "<p>一行目<br />\n二行目</p>")]
+    [InlineData("一行目\r\n二行目", "<p>一行目<br />\n二行目</p>")]
+    [InlineData("一行目  \n二行目", "<p>一行目<br />\n二行目</p>")]
+    [InlineData("- 一行目\n  二行目", "<li>一行目<br />\n二行目</li>")]
+    [InlineData("> 一行目\n> 二行目", "<p>一行目<br />\n二行目</p>")]
+    [InlineData("```\n一行目\n二行目\n```", "<code>一行目\n二行目\n</code>")]
+    public void ShowsLineBreaksInParagraphs(string source, string expected)
+    {
+        Assert.Contains(expected, MarkdownPreview.Render(source).ReplaceLineEndings("\n"));
+        Assert.Contains(expected, MarkdownPreview.Render(source, print: new(false, false)).ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void PrintStyleFollowsSharedStyle()
+    {
+        var html = MarkdownPreview.Render("本文", print: new(false, false)).ReplaceLineEndings("\n");
+        Assert.True(html.IndexOf(DocumentStyle.Get("body").ReplaceLineEndings("\n"), StringComparison.Ordinal) < html.IndexOf("@page", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void KeepsDocumentContentInert()
     {

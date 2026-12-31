@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using Kinoko.Markdown;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -10,12 +11,12 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
 {
     private const string Page = "https://source.invalid/index.html";
     private const string Script = "https://source.invalid/source.js";
-    private const string Html = """
+    private static readonly string Html = $$"""
         <!doctype html><html lang="ja"><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
         <style>
-        body{margin:0;color:#172f36;background:white;font-size:16px}
-        html:has(body.dark){color-scheme:dark}body.dark{color:#f5f5f5;background:#1e282c}
+        body{margin:0;font-size:16px;{{DocumentStyle.LightColors}}}
+        html:has(body.dark){color-scheme:dark}body.dark{ {{DocumentStyle.DarkColors}} }
         .cm-editor{height:100vh}.cm-scroller{font-family:Consolas,"Yu Gothic UI",monospace!important;line-height:1.7!important}
         .cm-content{padding:16px 0!important}.cm-line{padding:0 16px!important}
         .cm-editor.cm-focused{outline:none}.cm-gutters{padding-top:0}
@@ -28,20 +29,13 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
         dialog{color:inherit;background:inherit;border:1px solid #839b99;border-radius:9px;padding:22px}
         dialog::backdrop{background:#152f3545}dialog input{display:block;margin:4px 0 16px;width:310px}
         dialog input,dialog button{font:inherit;padding:6px}
-        .tiptap{padding:24px clamp(32px,5vw,96px) 45vh;min-height:55vh;outline:none;line-height:1.9;overflow-wrap:anywhere}
-        .tiptap img{max-width:100%;vertical-align:middle}
+        {{DocumentStyle.Get(".tiptap")}}
+        .tiptap{min-height:55vh;outline:none}
         .tiptap .ProseMirror-selectednode{outline:2px solid #148979}
-        .tiptap p{margin:.65em 0}.tiptap h1,.tiptap h2{line-height:1.4}
-        .tiptap h1{border-bottom:1px solid #89a6a650;padding-bottom:12px}
-        .tiptap table{border-collapse:collapse;width:100%}
-        .tiptap td,.tiptap th{border:1px solid #8da4a6;padding:5px 12px}
-        .tiptap th,.tiptap code,.tiptap pre{background:#86aaa526}
-        .tiptap pre{padding:12px;white-space:pre-wrap}
-        .tiptap pre.protected{white-space:pre-wrap}
-        .tiptap blockquote{margin-left:0;border-left:4px solid #108274;padding-left:16px}
-        .tiptap a{color:inherit;text-decoration:underline}
-        .tiptap ul[data-type=taskList]{list-style:none;padding-left:8px}
-        .tiptap li>div,.tiptap li>div>p{display:inline}
+        .tiptap.ProseMirror pre{white-space:pre}.tiptap.ProseMirror pre.protected{white-space:pre-wrap;border-radius:0}
+        .tiptap col{min-width:0!important}
+        /* 空行を挟むチェックリストは項目ごとに分かれるため、閲覧と同じく1つのリストに見せる。 */
+        .tiptap ul[data-type=taskList]+ul[data-type=taskList]{margin-top:-1em}
         .protected,[role=status]{background:#859ba322;padding:10px;border-left:3px solid #709189}
         .protected:before{content:"保護中 · ソース編集で変更できます";display:block;font:13px sans-serif;margin-bottom:6px}
         [role=status]{position:sticky;top:0;z-index:2}
