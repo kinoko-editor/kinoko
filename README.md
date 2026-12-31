@@ -3,6 +3,10 @@ Kinoko Editor - キノコエディタ / A lightweight Markdown editor for Window
 
 Windows 11向けのMarkdown専用エディタです。Markdownを知らなくても、見たまま編集できます。
 
+[公式サイト](https://kinoko-editor.github.io/)｜[ダウンロード](https://kinoko-editor.github.io/#download)｜[使い方](https://kinoko-editor.github.io/help.html)
+
+![閲覧の画面。見出し、表、流れ図が整って表示されている](https://kinoko-editor.github.io/images/view.png)
+
 ## オフライン利用と通信
 
 インターネットに接続していなくても、閲覧・編集・保存・図の表示・印刷・PDF出力を利用できます。
