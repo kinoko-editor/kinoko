@@ -22,6 +22,8 @@ public static class MarkdownPreview
         .UseTaskLists()
         .UseEmphasisExtras()
         .UseFootnotes()
+        // リッチ編集と同じく、段落内の単独の改行も改行として表示する。
+        .UseSoftlineBreakAsHardlineBreak()
         .Build();
 
     /// <summary>文書に含まれるMermaidの記述。Renderに渡す図を作るために使う。</summary>
@@ -49,28 +51,23 @@ public static class MarkdownPreview
         PrintLayout? print = null, IReadOnlyDictionary<string, DiagramImage>? diagrams = null)
     {
         var document = Markdig.Markdown.Parse(source, Pipeline);
+        TableLineBreak.Apply(document);
         if (includeLines) AddLines(document, source);
         using var writer = new StringWriter();
         var renderer = new HtmlRenderer(writer);
         Pipeline.Setup(renderer);
         renderer.ObjectRenderers.Replace<LinkInlineRenderer>(new SafeLinkRenderer(directory));
+        renderer.ObjectRenderers.Add(new TableLineBreak.Renderer());
         if (diagrams is not null) renderer.ObjectRenderers.Replace<CodeBlockRenderer>(new DiagramBlockRenderer(diagrams));
         renderer.Render(document);
-        var colors = dark ? "background:#1e282c;color:#f5f5f5;--accent:#56decf" :
-            "background:white;color:#172f36;--accent:#005d54";
         return $$"""
             <!doctype html><html lang="ja"><head><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             <style>
             :root{color-scheme:{{(dark ? "dark" : "light")}}}
-            body{ {{colors}};font:16px/1.9 "Yu Gothic UI",sans-serif;margin:0;padding:24px clamp(32px,5vw,96px) 45vh;overflow-wrap:anywhere}
-            h1,h2,h3,h4,h5,h6{line-height:1.4;margin:1.5em 0 .65em}
-            h1:first-child{margin-top:0;border-bottom:1px solid #839b994a;padding-bottom:12px}
-            pre,code,th,blockquote{background:#80ada51c}pre{overflow:auto;padding:16px;border-radius:6px}pre code{background:none}
-            blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:1px 16px}
-            table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #80999788;padding:6px 14px}
+            body{ {{(dark ? DocumentStyle.DarkColors : DocumentStyle.LightColors)}} }
+            {{DocumentStyle.Get("body")}}
             ::highlight(kinoko-match){background:#ffe27a;color:#172f36}::highlight(kinoko-current){background:#ff9f45;color:#172f36}
-            img{max-width:100%}a,.link{color:var(--accent);text-decoration:underline}
             .diagram{margin:1em 0;text-align:center}.diagram img{height:auto}.problem{border-left:4px solid #c2571a;padding:1px 16px}
             {{GetCodeColors(dark)}}
             {{(print is null ? "" : GetPrintStyle(print))}}
