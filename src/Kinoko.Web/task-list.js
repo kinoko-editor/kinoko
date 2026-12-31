@@ -15,3 +15,22 @@ export function taskListSource(source) {
   }
   return found ? source.slice(0, start) : ""
 }
+
+// 番号付きリストの中では、標準の処理が2行目以降の字下げを1文字多く残し、並んだ項目を子として扱う。
+// 1文字だけ深い項目はMarkdownでは子にならないため、字下げをそろえてから解析する。
+export function tokenizeTaskList(tokenize, source, tokens, lexer) {
+  const part = taskListSource(source)
+  if (!part) return undefined
+  const [first, ...rest] = part.split("\n")
+  const filled = rest.filter(line => line.trim())
+  const shifted = !/^\s/.test(first) && filled.every(line => /^\s/.test(line)) &&
+    filled.some(line => /^ [-+*]\s+\[[ xX]\]\s/.test(line))
+  if (!shifted) return tokenize(part, tokens, lexer)
+
+  const token = tokenize([first, ...rest.map(line => line.replace(/^ /, ""))].join("\n"), tokens, lexer)
+  if (!token) return undefined
+  // 原文の長さで読み進めるため、使った行数から元の文字列を求める。
+  const count = token.raw.split("\n").length
+  const raw = part.split("\n").slice(0, count).join("\n")
+  return { ...token, raw }
+}
