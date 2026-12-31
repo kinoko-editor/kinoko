@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, refactor/kinoko-projects]
 
 permissions:
   contents: read
@@ -28,9 +28,11 @@ jobs:
           node-version: 24
       # 画面用の部品も、このビルドの中で作られる。
       - name: ビルド
-        run: dotnet build Sumi.sln -c Release -warnaserror
+        run: dotnet build Kinoko.sln -c Release -warnaserror
       - name: C#のテスト
-        run: dotnet test Sumi.sln -c Release --no-build
+        run: dotnet test Kinoko.sln -c Release --no-build
       - name: 画面用部品のテスト
-        working-directory: src/Sumi.Web
+        working-directory: src/Kinoko.Web
         run: npm test
+      - name: 配布物の検証
+        run: ./tools/package.ps1

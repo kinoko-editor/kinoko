@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>kinoko</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>Sumi Editor - 澄エディタ</Product>
+    <Company>kinoko-editor</Company>
+    <Copyright>Copyright (c) 2026 sumi-editor</Copyright>
+    <RootNamespace>Kinoko.App</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" GeneratePathProperty="true" />
+    <ProjectReference Include="..\Kinoko.Core\Kinoko.Core.csproj" />
+    <ProjectReference Include="..\Kinoko.Markdown\Kinoko.Markdown.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../Kinoko.Web/dist/source.js" LogicalName="Kinoko.Source.js" />
+    <EmbeddedResource Include="../Kinoko.Web/position.js" LogicalName="Kinoko.Position.js" />
+    <EmbeddedResource Include="../Kinoko.Web/dom-search.js" LogicalName="Kinoko.DomSearch.js" />
+    <EmbeddedResource Include="../Kinoko.Web/dist/diagram.js" LogicalName="Kinoko.Diagram.js" />
+    <EmbeddedResource Include="../Kinoko.Web/dist/code-colors.js" LogicalName="Kinoko.CodeColors.js" />
+    <Content Include="../../help/help.md" Link="help/help.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../licenses/*.txt" Link="licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Kinoko.Web/dist/NOTICE.txt" Link="licenses/Editor-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="licenses/WebView2-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="licenses/WebView2-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild"
+          Inputs="../Kinoko.Web/task-list.js;../Kinoko.Web/diagram.js;../Kinoko.Web/code-colors.js;../Kinoko.Web/dom-search.js;../Kinoko.Web/text-changes.js;../Kinoko.Web/position.js;../Kinoko.Web/rich.js;../Kinoko.Web/source.js;../Kinoko.Web/line-breaks.js;../Kinoko.Web/build.mjs;../Kinoko.Web/package-lock.json;../Kinoko.Web/package.json"
+          Outputs="../Kinoko.Web/dist/source.js;../Kinoko.Web/dist/diagram.js;../Kinoko.Web/dist/code-colors.js;../Kinoko.Web/dist/NOTICE.txt">
+    <Exec WorkingDirectory="../Kinoko.Web" Command="npm ci --ignore-scripts --no-fund --no-audit" />
+    <Exec WorkingDirectory="../Kinoko.Web" Command="node build.mjs" />
+  </Target>
+
+  <!-- 同梱する.NETのライセンス文書を、実際に使った版の部品から取り込む。 -->
+  <Target Name="PublishRuntimeLicenses" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <!-- 使っていないASP.NET Coreは同梱されない。 -->
+      <ResolvedRuntimePack Remove="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.AspNetCore.App'" />
+      <RuntimeLicense Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE*" Pack="%(ResolvedRuntimePack.FrameworkName)" />
+      <RuntimeLicense Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES*" Pack="%(ResolvedRuntimePack.FrameworkName)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeLicense)" DestinationFiles="@(RuntimeLicense->'$(PublishDir)licenses/%(Pack)-%(Filename).txt')" />
+  </Target>
+</Project>
