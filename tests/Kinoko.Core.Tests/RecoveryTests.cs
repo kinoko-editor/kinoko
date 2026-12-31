@@ -130,6 +130,120 @@ public class RecoveryTests
         Assert.True(File.Exists(file));
     }
 
+    private static RecoveryStore CreateMoved(TemporaryFolder folder, Func<byte[], byte[]>? protect = null) =>
+        new(folder["New"], protect ?? Flip, Flip, folder["Recovery"]);
+
+    [Fact]
+    public async Task DataInPreviousFolderMovesToNewFolderWhenRestored()
+    {
+        using var folder = new TemporaryFolder();
+        await CrashAsync(folder, Edited(folder, "a.md", "編集"));
+        using (var store = CreateMoved(folder))
+        {
+            var candidate = store.GetCandidates().Single();
+            Assert.StartsWith(folder["Recovery"], candidate.File);
+            Assert.Equal("編集", (await store.RestoreAsync(candidate)).Text);
+            Assert.False(File.Exists(candidate.File));
+        }
+        Assert.Empty(Directory.GetDirectories(folder["Recovery"]));
+        using var next = CreateMoved(folder);
+        var moved = next.GetCandidates().Single();
+        Assert.StartsWith(folder["New"], moved.File);
+        Assert.Equal("編集", moved.Entry!.Text);
+    }
+
+    [Fact]
+    public async Task FailedMoveKeepsDataInPreviousFolder()
+    {
+        using var folder = new TemporaryFolder();
+        await CrashAsync(folder, Edited(folder, "a.md", "編集"));
+        using (var store = CreateMoved(folder, _ => throw new CryptographicException()))
+            await Assert.ThrowsAsync<CryptographicException>(() => store.RestoreAsync(store.GetCandidates().Single()));
+        using var next = CreateMoved(folder);
+        var kept = next.GetCandidates().Single();
+        Assert.StartsWith(folder["Recovery"], kept.File);
+        Assert.Equal("編集", kept.Entry!.Text);
+    }
+
+    [Fact]
+    public async Task PostponedDataStaysInPreviousFolder()
+    {
+        using var folder = new TemporaryFolder();
+        await CrashAsync(folder, Edited(folder, "a.md", "編集"));
+        using (var store = CreateMoved(folder)) Assert.Single(store.GetCandidates());
+        using var next = CreateMoved(folder);
+        Assert.Equal("編集", next.GetCandidates().Single().Entry!.Text);
+    }
+
+    [Fact]
+    public async Task PreviousVersionStillRunningIsLeftAlone()
+    {
+        using var folder = new TemporaryFolder();
+        using var running = Create(folder);
+        var document = Edited(folder, "a.md", "一回目");
+        await running.UpdateAsync([(document, document.Text)]);
+        using (var store = CreateMoved(folder)) Assert.Empty(store.GetCandidates());
+        document.Update("二回目");
+        await running.UpdateAsync([(document, document.Text)]);
+        Assert.Single(Directory.GetFiles(folder["Recovery"], "*.recovery", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task DamagedDataInPreviousFolderIsReportedAndKept()
+    {
+        using var folder = new TemporaryFolder();
+        await CrashAsync(folder, Edited(folder, "a.md", "編集"));
+        var file = Directory.GetFiles(folder["Recovery"], "*.recovery", SearchOption.AllDirectories).Single();
+        File.WriteAllBytes(file, [1, 2, 3]);
+        using (var store = CreateMoved(folder))
+        {
+            var damaged = store.GetCandidates().Single();
+            Assert.Null(damaged.Entry);
+            Assert.NotNull(damaged.Error);
+        }
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
+    public void MissingPreviousFolderIsNotCreated()
+    {
+        using var folder = new TemporaryFolder();
+        using var store = CreateMoved(folder);
+        Assert.Empty(store.GetCandidates());
+        Assert.False(Directory.Exists(folder["Recovery"]));
+    }
+
+    [Fact]
+    public void RecentFilesTakeOverPreviousListWithoutChangingIt()
+    {
+        using var folder = new TemporaryFolder();
+        new RecentFiles(folder["old.json"]).Add(folder["a.md"]);
+        var before = File.ReadAllBytes(folder["old.json"]);
+        var recent = new RecentFiles(folder["new.json"], folder["old.json"]);
+        Assert.Equal([folder["a.md"]], recent.Load());
+        recent.Add(folder["b.md"]);
+        Assert.Equal([folder["b.md"], folder["a.md"]], recent.Load());
+        recent.Remove(folder["b.md"]);
+        recent.Remove(folder["a.md"]);
+        Assert.Empty(recent.Load());
+        Assert.Equal(before, File.ReadAllBytes(folder["old.json"]));
+    }
+
+    [Fact]
+    public void UnreadablePreviousListDoesNotStopNewList()
+    {
+        using var folder = new TemporaryFolder();
+        File.WriteAllText(folder["old.json"], "{壊れた");
+        var recent = new RecentFiles(folder["new.json"], folder["old.json"]);
+        Assert.Empty(recent.Load());
+        using (File.Open(folder["old.json"], FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Empty(recent.Load());
+            recent.Add(folder["a.md"]);
+        }
+        Assert.Equal([folder["a.md"]], recent.Load());
+    }
+
     [Fact]
     public void RecentFilesAreOrderedWithoutDuplicates()
     {

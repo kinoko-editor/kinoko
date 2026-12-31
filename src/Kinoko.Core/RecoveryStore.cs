@@ -13,6 +13,7 @@ public sealed record RecoveryCandidate(string File, RecoveryEntry? Entry, string
 /// <summary>
 /// 起動ごとのフォルダーに復元データを保存する。使用中のフォルダーはロックし、
 /// 同時に起動している別の画面の作業を、異常終了したものと取り違えない。
+/// 以前の保存先に残るデータも復元候補に含めるが、新しいデータは書き込まない。
 /// </summary>
 public sealed class RecoveryStore : IDisposable
 {
@@ -26,17 +27,32 @@ public sealed class RecoveryStore : IDisposable
     private readonly Dictionary<Document, (string File, string? Text)> _saved = [];
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public RecoveryStore(string root, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect)
+    public RecoveryStore(string root, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect,
+        string? previousRoot = null)
     {
         (_protect, _unprotect) = (protect, unprotect);
         Directory.CreateDirectory(root);
-        foreach (var folder in Directory.GetDirectories(root))
+        AddAbandoned(root);
+        try
         {
-            if (TryLock(folder) is { } handle) _abandoned.Add(folder, handle);
+            if (Directory.Exists(previousRoot)) AddAbandoned(previousRoot);
+        }
+        catch (Exception error) when (IsRecoveryError(error))
+        {
+            // 以前の保存先を読めなくても、今回の作業の保護は始める。
+            System.Diagnostics.Trace.TraceWarning("以前の復元データを確認できません: " + error.GetType().Name);
         }
         _folder = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_folder);
         _lock = TryLock(_folder) ?? throw new IOException("復元データの保存先を準備できません。");
+    }
+
+    private void AddAbandoned(string root)
+    {
+        foreach (var folder in Directory.GetDirectories(root))
+        {
+            if (TryLock(folder) is { } handle) _abandoned.Add(folder, handle);
+        }
     }
 
     public IReadOnlyList<RecoveryCandidate> GetCandidates()
