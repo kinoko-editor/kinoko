@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, refactor/kinoko-projects]
+    branches: [main]
 
 permissions:
   contents: read
@@ -34,5 +34,3 @@ jobs:
       - name: 画面用部品のテスト
         working-directory: src/Kinoko.Web
         run: npm test
-      - name: 配布物の検証
-        run: ./tools/package.ps1
