@@ -6,7 +6,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>kinoko</AssemblyName>
     <ApplicationIcon>kinoko.ico</ApplicationIcon>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <Product>Kinoko Editor - キノコエディタ</Product>
     <Company>kinoko-editor</Company>
     <Copyright>Copyright (c) 2026 kinoko-editor</Copyright>
