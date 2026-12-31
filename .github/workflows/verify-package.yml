@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 33577dd9e36132e4ec47481f5162514bb6287a12
+          ref: b39b908471004b11793af5af331a26cd13296910
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -30,25 +30,25 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = (Get-Item artifacts/KinokoEditor-0.2.0-win-x64.zip).FullName
+          $zip = (Get-Item artifacts/KinokoEditor-0.3.0-win-x64.zip).FullName
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.2.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
+          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.3.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
-          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.2.0/kinoko.exe").VersionInfo
+          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.3.0/kinoko.exe").VersionInfo
           $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
-          if ($info.FileVersion -ne '0.2.0.0' -or $info.ProductVersion -cne '0.2.0+33577dd9e36132e4ec47481f5162514bb6287a12') { throw '版番号が違います。' }
+          if ($info.FileVersion -ne '0.3.0.0' -or $info.ProductVersion -cne '0.3.0+b39b908471004b11793af5af331a26cd13296910') { throw '版番号が違います。' }
           if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
       - uses: actions/upload-artifact@v7
         with:
-          name: KinokoEditor-release
-          path: artifacts/KinokoEditor-0.2.0-win-x64.zip*
+          name: KinokoEditor-0.3.0-check
+          path: artifacts/KinokoEditor-0.3.0-win-x64.zip*
           if-no-files-found: error
           retention-days: 7
       - name: 起動とタイトルの確認
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.2.0/kinoko.exe" -PassThru
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.3.0/kinoko.exe" -PassThru
           try {
             $title = ''
             foreach ($i in 1..30) {
