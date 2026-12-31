@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 const result = await build({
   entryPoints: ["source.js"],
   bundle: true,
+  minify: true,
   platform: "browser",
   outfile: "dist/source.js",
   metafile: true

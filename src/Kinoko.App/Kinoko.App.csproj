@@ -11,6 +11,8 @@
     <Company>kinoko-editor</Company>
     <Copyright>Copyright (c) 2026 kinoko-editor</Copyright>
     <RootNamespace>Kinoko.App</RootNamespace>
+    <!-- .NETの部品に付く言語データは日本語だけを同梱する。英語は部品本体に含まれる。 -->
+    <SatelliteResourceLanguages>ja</SatelliteResourceLanguages>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
