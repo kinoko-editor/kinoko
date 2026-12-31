@@ -7,7 +7,7 @@ import { markdown } from "@codemirror/lang-markdown"
 import { source, lineBreaks } from "./line-breaks.js"
 
 import {
-  openRich, hasRich, richElement, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
+  openRich, hasRich, richElement, focusRich, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
   richDocument, richSegments, richRange, replaceRich
 } from "./rich.js"
 import { paint, reveal } from "./dom-search.js"
@@ -82,7 +82,7 @@ function restoreRich() {
   const text = doc.toString()
   if (hasRich(current, text)) {
     if (known) selectRich(link.from, link.to)
-    richElement().focus({ preventScroll: true })
+    focusRich()
   } else openRich(current, text, value => updateSource(view, value, composing), known ? link : undefined, false)
   if (!known) selectRich(toRich(selection.main.from), toRich(selection.main.to))
   links.set(current, { doc, source: selection, ...richPosition() })
@@ -190,7 +190,7 @@ window.kinokoSearch = {
         const from = item.position + (item.isProtected ? 0 : 1 + range.start)
         selectRich(from, item.isProtected ? from : from + range.length)
       }
-      richElement().focus({ preventScroll: true })
+      focusRich()
     } else {
       if (valid) view.dispatch({ selection: { anchor: range.start, head: range.start + range.length } })
       view.focus()
@@ -204,7 +204,7 @@ window.kinokoGo = line => {
   if (rich) {
     const position = toRich(from)
     selectRich(position, position)
-    richElement().focus({ preventScroll: true })
+    focusRich()
   } else {
     view.dispatch({ selection: { anchor: from } })
     view.focus()
@@ -228,7 +228,7 @@ function show({ id, text, dark, rich: requested, line, caret }) {
   richElement().hidden = !rich
   if (rich) {
     if (reload) restoreRich()
-    else richElement().focus({ preventScroll: true })
+    else focusRich()
     restoreLine(line)
     return
   }
@@ -264,7 +264,7 @@ host.addEventListener("message", ({ data }) => {
       if ((data.action === "undo" ? undo : redo)(view))
         openRich(current, view.state.doc.toString(), value => updateSource(view, value, composing), selection)
     } else if (data.action === "copy") {
-      richElement().focus()
+      focusRich()
       document.execCommand("copy")
     } else format(data.action, data.text)
     return
