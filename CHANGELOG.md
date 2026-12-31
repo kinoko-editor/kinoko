@@ -2,6 +2,10 @@
 
 バージョン番号は[Semantic Versioning](https://semver.org/lang/ja/)に従います。
 
+## 未公開
+
+- 使わない言語データを除き、編集画面の部品を縮めて、配布ファイルを軽量化
+
 ## 0.2.0（2026-12-31）
 
 - 名称を「Sumi Editor - 澄エディタ」から「Kinoko Editor - キノコエディタ」に変更
