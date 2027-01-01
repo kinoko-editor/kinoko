@@ -4,6 +4,11 @@ namespace Kinoko.Core;
 public sealed record AppSettings
 {
     public bool Dark { get; init; }
+
+    // 一度も変えていない項目は持たず、表示する側の初期値を使う。
+    public double? Line { get; init; }
+    public double? Gap { get; init; }
+    public bool? Justify { get; init; }
 }
 
 /// <summary>設定の保存先。読めない場合は初期設定で続ける。</summary>

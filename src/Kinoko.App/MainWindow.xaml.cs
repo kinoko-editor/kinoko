@@ -14,6 +14,8 @@ public partial class MainWindow : Window
     private readonly MainWindowViewModel _model = new();
     private bool _dark;
     private SettingsFile? _settings;
+    private AppSettings _saved = new();
+    private DocumentSpacing _spacing = DocumentSpacing.Default;
 
     public MainWindow()
     {
@@ -53,11 +55,13 @@ public partial class MainWindow : Window
         Closed += (_, _) => SystemParameters.StaticPropertyChanged -= OnSystemSettingChanged;
     }
 
-    /// <summary>前回の設定を使う。配色が途中で切り替わって見えないよう、画面を表示する前に呼ぶ。</summary>
+    /// <summary>前回の設定を使う。配色などが途中で切り替わって見えないよう、画面を表示する前に呼ぶ。</summary>
     public void LoadSettings(string dataFolder)
     {
         _settings = new SettingsFile(Path.Combine(dataFolder, "settings.json"));
-        _dark = _settings.Load().Dark;
+        _saved = _settings.Load();
+        _dark = _saved.Dark;
+        _spacing = DocumentSpacing.Create(_saved.Line, _saved.Gap, _saved.Justify);
         ApplyPalette();
     }
 
@@ -239,7 +243,7 @@ public partial class MainWindow : Window
                 if (revision != _revision || !IsLoaded) return;
                 _editor.ZoomFactor = _model.Zoom / 100.0;
 
-                _editor.ShowTab(tab, _dark);
+                _editor.ShowTab(tab, _dark, _spacing);
                 (_shown, _shownInViewer) = (tab, false);
                 _viewer?.Release();
                 ReleaseLargeText(tab);
@@ -293,9 +297,10 @@ public partial class MainWindow : Window
 
     private async Task<string> RenderAsync(string source, string? directory, bool dark, PrintLayout? print = null)
     {
+        var spacing = _spacing;
         var codes = await Task.Run(() => MarkdownPreview.GetDiagrams(source));
         var diagrams = await _diagrams.RenderAsync(codes, dark);
-        return await Task.Run(() => MarkdownPreview.Render(source, directory, dark, print is null, print, diagrams));
+        return await Task.Run(() => MarkdownPreview.Render(source, directory, dark, print is null, print, diagrams, spacing));
     }
 
     // 未保存の変更を含む現在の内容を、配色にかかわらず白背景で出力する。
@@ -444,13 +449,45 @@ public partial class MainWindow : Window
         _dark = !_dark;
         RefreshPreview();
         ApplyPalette();
+        SaveSettings(_saved with { Dark = _dark });
+    }
+
+    private void OpenSpacing(object sender, RoutedEventArgs e)
+    {
+        if (_composing) return;
+        var before = _spacing;
+        new SpacingDialog(this, _spacing, ApplySpacing).ShowDialog();
+        if (_spacing != before) SaveSettings(_saved with { Line = _spacing.Line, Gap = _spacing.Gap, Justify = _spacing.Justify });
+    }
+
+    // 表示中の画面だけを書き換える。もう一方の画面と印刷には、次に表示するときに反映する。
+    private async void ApplySpacing(DocumentSpacing spacing)
+    {
+        if (spacing == _spacing) return;
+        _spacing = spacing;
         try
         {
-            _settings?.Save(new() { Dark = _dark });
+            if (_shown is null) return;
+            if (_shownInViewer) await (_viewer?.SetSpacingAsync(spacing) ?? Task.CompletedTask);
+            else await (_editor?.SetSpacingAsync(spacing) ?? Task.CompletedTask);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // 表示を反映できなくても、次に表示するときに新しい設定を使う。
+            System.Diagnostics.Trace.TraceWarning("行間と間隔を反映できません: " + ex.GetType().Name);
+        }
+    }
+
+    private void SaveSettings(AppSettings settings)
+    {
+        _saved = settings;
+        try
+        {
+            _settings?.Save(settings);
         }
         catch (Exception ex) when (DocumentWorkflow.IsFileError(ex))
         {
-            // 設定を書けなくても、今回の配色はそのまま使える。
+            // 設定を書けなくても、今回の表示はそのまま使える。
             System.Diagnostics.Trace.TraceWarning("設定を保存できません: " + ex.GetType().Name);
         }
     }

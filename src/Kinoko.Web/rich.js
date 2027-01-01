@@ -11,6 +11,9 @@ import { tokenizeTaskList } from "./task-list.js"
 import { keepsStructure } from "./list-structure.js"
 import { withoutTableBreaks } from "./table-breaks.js"
 import { NestedTaskItem } from "./task-item.js"
+import { escapeUnderlines, replaceBlocks } from "./blocks.js"
+import { isOpenFence, splitGap } from "./blank-lines.js"
+import { LineFormat, isolateLines } from "./line-format.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
@@ -71,8 +74,12 @@ function protectedNodes(doc) {
 // 入力時に段落内の改行を強制改行へ変換させず、原文の改行のまま保つ。
 const PreservingKit = StarterKit.extend({
   addExtensions() {
-    return this.parent().map(extension =>
-      ["paragraph", "heading"].includes(extension.name) ? extension.extend({ whitespace: "pre" }) : extension)
+    return this.parent().map(extension => {
+      if (extension.name === "heading") return extension.extend({ whitespace: "pre" })
+      if (extension.name !== "paragraph") return extension
+      const { renderMarkdown } = extension.config
+      return extension.extend({ whitespace: "pre", renderMarkdown: (...args) => escapeUnderlines(renderMarkdown(...args)) })
+    })
   }
 })
 
@@ -122,7 +129,7 @@ const editor = new Editor({
       undoRedo: false, trailingNode: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false }
     }),
-    TableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard
+    TableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard, LineFormat
   ],
   editorProps: {
     attributes: { "aria-label": "Markdown リッチ編集", spellcheck: "false" },
@@ -143,29 +150,9 @@ const editor = new Editor({
     if (!transaction.docChanged || !owner) return
     const next = []
     editor.state.doc.forEach(node => next.push(node))
-    let left = 0
-    let right = 0
-    while (left < next.length && left < blocks.length && next[left].eq(blocks[left].node)) left++
-    while (right < Math.min(next.length, blocks.length) - left &&
-           next.at(-1 - right).eq(blocks.at(-1 - right).node)) right++
-    if (left === next.length && left === blocks.length) return
-    const changed = next.slice(left, next.length - right)
-    // 数が同じなら対応するブロックを比べ、間にある未変更の原文と空行を保つ。
-    const previous = blocks.length - right - left === changed.length ? blocks.slice(left, blocks.length - right) : []
-    const replacement = changed.map((node, i) => previous[i]?.node.eq(node) ? previous[i] : {
-      node,
-      raw: serializeBlock(node),
-      gap: previous[i]?.gap || "\n\n"
-    })
-    const head = blocks.slice(0, left)
-    const tail = blocks.slice(blocks.length - right)
-    if (head.length && replacement.length && !head.at(-1).gap) head.at(-1).gap = "\n\n"
-    if (replacement.length) {
-      const replaced = blocks.length - left - right
-      const gap = replaced > 0 ? blocks[left + replaced - 1].gap : ""
-      replacement.at(-1).gap = gap || (tail.length ? "\n\n" : "")
-    }
-    blocks = head.concat(replacement, tail)
+    const replaced = replaceBlocks(blocks, next, serializeBlock)
+    if (!replaced) return
+    blocks = replaced
     sync(blocks.map(block => block.raw + block.gap).join(""))
   }
 })
@@ -225,6 +212,13 @@ export function openRich(id, text, commit, cursor, reveal = true) {
     const raw = text.slice(offset)
     blocks.push({ raw, gap: "" })
     content.push({ type: "protectedBlock", attrs: { raw } })
+  }
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    if (i === blocks.length - 1 && isOpenFence(blocks[i].raw)) continue
+    const [gap, ...blanks] = splitGap(blocks[i].gap, i === 0 && tokens[0].type === "space")
+    blocks[i].gap = gap
+    blocks.splice(i + 1, 0, ...blanks.map(gap => ({ raw: "", gap })))
+    content.splice(i + 1, 0, ...blanks.map(() => ({ type: "paragraph" })))
   }
   if (!content.length) {
     blocks.push({ raw: "", gap: "" })
@@ -425,6 +419,7 @@ function pasteText(text) {
 export function format(action, text) {
   notify("")
   editor.view.focus()
+  if (/^(?:h[1-6]|bullet|ordered|task|quote|block)$/.test(action)) isolateLines(editor)
   const chain = editor.chain()
   switch (action) {
     case "paste": pasteText(text); return

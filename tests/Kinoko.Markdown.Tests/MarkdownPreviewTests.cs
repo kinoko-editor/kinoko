@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Kinoko.Markdown.Tests;
@@ -212,5 +213,54 @@ public class MarkdownPreviewTests
         {
             folder.Delete(true);
         }
+    }
+
+    [Theory]
+    [InlineData("あ\n\nい\n", 0)]
+    [InlineData("あ\nい\n", 0)]
+    [InlineData("あ\n\n\n\nい", 2)]
+    [InlineData("あ\r\n\r\n\r\nい\r\n", 1)]
+    [InlineData("あ\n  \n\t\nい\n", 1)]
+    [InlineData("\n\nあ\n", 2)]
+    [InlineData("あ\n\n\n\n", 2)]
+    [InlineData("# あ\n\n\nい\n===\n\n\n- う\n", 2)]
+    [InlineData("- あ\n\n\n- い\n", 0)]
+    [InlineData("```\nあ\n\n\n\nい\n```\n", 0)]
+    [InlineData("```\nあ\n\n\n", 0)]
+    [InlineData("あ[^1]\n\n\n[^1]: 注\n\n\nい\n", 1)]
+    [InlineData("\n\n\n", 0)]
+    public void ConsecutiveBlankLinesAreKept(string source, int expected)
+    {
+        foreach (var lines in new[] { false, true })
+            Assert.Equal(expected, Regex.Count(MarkdownPreview.Render(source, includeLines: lines), "<p[^>]*><br /></p>"));
+    }
+
+    [Fact]
+    public void BlankLinesKeepSourcePositions()
+    {
+        var html = MarkdownPreview.Render("あ\n\n\n\nい\n", includeLines: true);
+        Assert.Contains("<p data-line=\"2\" data-end=\"3\"><br /></p>", html);
+        Assert.Contains("<p data-line=\"3\" data-end=\"4\"><br /></p>", html);
+        Assert.Contains("<p data-line=\"4\" data-end=\"5\">い</p>", html);
+    }
+
+    [Fact]
+    public void SpacingIsUsedForViewingAndPrinting()
+    {
+        foreach (var print in new[] { null, new PrintLayout(false, true) })
+        {
+            Assert.Contains("--line:1.5;--gap:0.5;--align:justify", MarkdownPreview.Render("あ", print: print));
+            var html = MarkdownPreview.Render("あ", print: print, spacing: new(1.25, 0, false));
+            Assert.Contains("--line:1.25;--gap:0;--align:start", html);
+            Assert.DoesNotContain("line-height:1.7", html);
+        }
+    }
+
+    [Fact]
+    public void SpacingOutsideTheRangeIsLimited()
+    {
+        Assert.Equal(DocumentSpacing.Default, DocumentSpacing.Create(null, null, null));
+        Assert.Equal(new(1, 0, false), DocumentSpacing.Create(0.2, -1, false));
+        Assert.Equal(new(2.5, 2, true), DocumentSpacing.Create(9, 9, null));
     }
 }
