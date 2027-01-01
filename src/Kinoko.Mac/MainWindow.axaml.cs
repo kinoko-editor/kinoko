@@ -121,6 +121,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         Dispatcher.UIThread.Post(async () =>
         {
+            await MainMenu.WaitForHighlightAsync();
             if (await CloseAllTabsAsync()) Hide();
         });
     }

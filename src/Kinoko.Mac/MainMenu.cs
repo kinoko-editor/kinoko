@@ -70,6 +70,16 @@ internal static class MainMenu
         Update();
     }
 
+    /// <summary>
+    /// ショートカットで光ったメニューの見出しが、元に戻るまで待つ。画面を出す前や、ウインドウを閉じる前に呼ぶ。
+    /// Avaloniaは前面のウインドウに合わせてメニューを入れ替えるため、光っている間に替わると見出しが光ったまま残り、クリックしても開かなくなる。
+    /// </summary>
+    public static async Task WaitForHighlightAsync()
+    {
+        // 普段は0.1秒ほどで戻る。利用者がメニューを開いている場合もあるため、長くは待たない。
+        for (int i = 0; i < 50 && NativeApp.IsMenuHighlighted; i++) await Task.Delay(10);
+    }
+
     private static NativeMenuItem Group(string header, params NativeMenuItemBase[] items)
     {
         var menu = new NativeMenu();

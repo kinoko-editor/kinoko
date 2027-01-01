@@ -131,19 +131,22 @@ public partial class MainWindow : IDocumentPrompts
 
     private async Task<string?> PickFileAsync()
     {
+        await MainMenu.WaitForHighlightAsync();
         var files = await StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [MarkdownFiles] });
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
-    Task<int> IDocumentPrompts.ChooseAsync(string title, string heading, string body, string[] choices, int defaultIndex)
+    async Task<int> IDocumentPrompts.ChooseAsync(string title, string heading, string body, string[] choices, int defaultIndex)
     {
+        await MainMenu.WaitForHighlightAsync();
         Reopen();
-        return MessageDialog.ShowAsync(this, title, heading, body, choices, defaultIndex);
+        return await MessageDialog.ShowAsync(this, title, heading, body, choices, defaultIndex);
     }
 
     async Task<string?> IDocumentPrompts.ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath)
     {
         var folder = Path.GetDirectoryName(document.Path) is { } directory ? await StorageProvider.TryGetFolderFromPathAsync(directory) : null;
+        await MainMenu.WaitForHighlightAsync();
         while (true)
         {
             var file = await StorageProvider.SaveFilePickerAsync(new()
@@ -161,10 +164,11 @@ public partial class MainWindow : IDocumentPrompts
         }
     }
 
-    Task<DocumentEncoding?> IDocumentPrompts.ChooseEncodingAsync(string path, byte[] bytes)
+    async Task<DocumentEncoding?> IDocumentPrompts.ChooseEncodingAsync(string path, byte[] bytes)
     {
+        await MainMenu.WaitForHighlightAsync();
         Reopen();
-        return EncodingDialog.ShowAsync(this, path, bytes);
+        return await EncodingDialog.ShowAsync(this, path, bytes);
     }
 
     void IDocumentPrompts.Reveal(Document document) => Tabs.SelectedItem = _model.Tabs.First(tab => tab.Document == document);
