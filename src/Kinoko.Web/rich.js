@@ -10,6 +10,7 @@ import { textChanges } from "./text-changes.js"
 import { tokenizeTaskList } from "./task-list.js"
 import { keepsStructure } from "./list-structure.js"
 import { withoutTableBreaks } from "./table-breaks.js"
+import { boundTableStart } from "./table-start.js"
 import { NestedTaskItem } from "./task-item.js"
 import { escapeUnderlines, replaceBlocks } from "./blocks.js"
 import { isOpenFence, splitGap } from "./blank-lines.js"
@@ -93,6 +94,13 @@ const BoundedTaskList = TaskList.extend({
   }
 })
 
+const BoundedTableKit = TableKit.extend({
+  addExtensions() {
+    return this.parent().map(extension => extension.name === "table"
+      ? extension.extend({ markdownTokenizer: boundTableStart(extension.config.markdownTokenizer) }) : extension)
+  }
+})
+
 const guard = Extension.create({
   name: "preserveMarkdown",
   addProseMirrorPlugins() {
@@ -129,7 +137,7 @@ const editor = new Editor({
       undoRedo: false, trailingNode: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false }
     }),
-    TableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard, LineFormat
+    BoundedTableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard, LineFormat
   ],
   editorProps: {
     attributes: { "aria-label": "Markdown リッチ編集", spellcheck: "false" },
@@ -192,7 +200,9 @@ export function openRich(id, text, commit, cursor, reveal = true) {
   notify("")
   const front = text.match(/^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n+|$)/m)
   const prefix = front?.index === 0 ? front[0] : ""
-  const tokens = editor.markdown.instance.lexer(text.slice(prefix.length))
+  // 段落ごとの種類と原文だけを使うため、文書全体の行内の解析は行わない。
+  const { Lexer, defaults } = editor.markdown.instance
+  const tokens = new Lexer(defaults).blockTokens(text.slice(prefix.length))
   if (prefix) tokens.unshift({ type: "html", raw: prefix })
   const content = []
   blocks = []
@@ -245,6 +255,13 @@ export function hasRich(id, text) {
   return owner === id && text === blocks.map(block => block.raw + block.gap).join("")
 }
 
+// 表示していない間は本文を手放し、次に表示するときに原文から組み立て直す。
+export function releaseRich() {
+  owner = null
+  blocks = []
+  editor.commands.setContent({ type: "doc", content: [{ type: "paragraph" }] }, { emitUpdate: false })
+}
+
 export function richPosition() {
   const { from, to } = editor.state.selection
   return { from, to }
@@ -257,14 +274,25 @@ export function selectRich(from, to) {
   editor.view.dispatch(tr.setSelection(from === to ? Selection.near($from) : TextSelection.between($from, $to)))
 }
 
+function countLines(text) {
+  let count = 0
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) count++
+  return count
+}
+
 export function richAnchors() {
   const anchors = []
   let line = 0
   let position = 0
-  for (const { raw, gap, node } of blocks) {
-    const box = editor.view.nodeDOM(position)?.getBoundingClientRect?.()
-    if (box) anchors.push([line, box.top + scrollY], [line + raw.split("\n").length, box.bottom + scrollY])
-    line += (raw + gap).split("\n").length - 1
+  // nodeDOMは毎回先頭から探すため、長い文書では並び順で対応する要素を使う。
+  const elements = editor.view.dom.children
+  const direct = elements.length === blocks.length
+  const scrolled = scrollY
+  for (const [i, { raw, gap, node }] of blocks.entries()) {
+    const box = (direct ? elements[i] : editor.view.nodeDOM(position))?.getBoundingClientRect?.()
+    const lines = countLines(raw)
+    if (box) anchors.push([line, box.top + scrolled], [line + lines + 1, box.bottom + scrolled])
+    line += lines + countLines(gap)
     position += node.nodeSize
   }
   return ordered(anchors)
@@ -451,9 +479,9 @@ export function format(action, text) {
   chain.run()
 }
 
-export function updateSource(view, text, composing = false) {
+export function updateSource(view, text) {
   const changes = textChanges(view.state.doc.toString(), text)
-  if (changes.length) view.dispatch({ changes, annotations: composing ? [] : isolateHistory.of("full") })
+  if (changes.length) view.dispatch({ changes, annotations: isolateHistory.of("full") })
 }
 
 export function richDocument() { return editor.state.doc }

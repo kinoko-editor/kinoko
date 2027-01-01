@@ -150,23 +150,37 @@ public static class MarkdownPreview
 
     public static string? ReadImage(string? directory, string? url)
     {
-        if (directory is null || string.IsNullOrWhiteSpace(url) || !OperatingSystem.IsWindows()) return null;
+        if (directory is null || string.IsNullOrWhiteSpace(url)) return null;
         try
         {
-            var path = Uri.UnescapeDataString(url).Replace('/', '\\');
+            // Windowsで書いた文書もMacで表示できるよう、区切りはどちらの記号でも受け付ける。
+            var path = Uri.UnescapeDataString(url).Replace('\\', '/');
             if (Path.IsPathRooted(path) || path.Contains(':')) return null;
             var root = new DirectoryInfo(directory);
-            if (root.Root.FullName.StartsWith(@"\\") || new DriveInfo(root.Root.FullName).DriveType != DriveType.Fixed)
-                return null;
-
-            var current = root.Root.FullName;
-            foreach (var part in Path.GetRelativePath(current, root.FullName).Split('\\').Concat(path.Split('\\')))
+            string current;
+            IEnumerable<string> parts = path.Split('/');
+            if (OperatingSystem.IsWindows())
+            {
+                if (root.Root.FullName.StartsWith(@"\\") || new DriveInfo(root.Root.FullName).DriveType != DriveType.Fixed)
+                    return null;
+                current = root.Root.FullName;
+                parts = Path.GetRelativePath(current, root.FullName).Split('\\').Concat(parts);
+            }
+            else
+            {
+                // macOSは/tmpなどの標準の場所もリンクのため、文書のフォルダーより下だけを調べる。
+                current = root.FullName;
+            }
+            foreach (var part in parts)
             {
                 if (part == ".") continue;
                 if (part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ')) return null;
                 current = Path.Combine(current, part);
                 if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint)) return null;
             }
+
+            // macOSでは共有フォルダーも通常のフォルダーに見えるため、画像がある場所の種類を調べる。
+            if (!OperatingSystem.IsWindows() && new DriveInfo(current).DriveType != DriveType.Fixed) return null;
 
             var format = Path.GetExtension(current).ToLowerInvariant() switch
             {
@@ -176,7 +190,8 @@ public static class MarkdownPreview
                 ".webp" => "webp",
                 _ => null
             };
-            if (format is null || new FileInfo(current).Length > MaxImageBytes) return null;
+            // 空のファイルのほか、読み取りが終わらないパイプなども長さが0になる。
+            if (format is null || new FileInfo(current).Length is 0 or > MaxImageBytes) return null;
             return $"data:image/{format};base64,{Convert.ToBase64String(File.ReadAllBytes(current))}";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

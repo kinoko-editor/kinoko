@@ -118,17 +118,28 @@ public static class DocumentFile
             await VerifyAsync(path, expectedStamp);
             if (stamp == expectedStamp) return stamp;
         }
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (OperatingSystem.IsMacOS() && File.Exists(path))
+        {
+            MacFile.EnsureReplaceable(path);
+            // 元の権限を写すまでの間も、ほかの利用者に読まれないようにする。
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
 
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.kinoko-tmp");
         try
         {
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (var stream = new FileStream(temporary, options))
             {
                 await stream.WriteAsync(bytes);
                 stream.Flush(true);
             }
             if (expectedStamp is not null) await VerifyAsync(path, expectedStamp);
-            if (File.Exists(path)) File.Replace(temporary, path, null);
+            if (File.Exists(path))
+            {
+                if (OperatingSystem.IsMacOS()) MacFile.CopyMetadata(path, temporary);
+                File.Replace(temporary, path, null);
+            }
             else File.Move(temporary, path);
             return stamp;
         }

@@ -6,7 +6,8 @@ namespace Kinoko.Core.Tests;
 public class OpenRequestTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
-    private readonly string _name = "kinoko-test-" + Guid.NewGuid().ToString("N");
+    // macOSでは通信名を含むパスの長さに上限があるため、短くする。
+    private readonly string _name = "kinoko-test-" + Guid.NewGuid().ToString("N")[..12];
 
     private Task<bool> SendAsync(params string[] paths) => OpenRequest.SendAsync(_name, paths, Limit);
 

@@ -171,7 +171,6 @@ public class MarkdownPreviewTests
     [InlineData(20_971_521, false)]
     public void AppliesLimitToFileBytesBeforeBase64Encoding(int bytes, bool allowed)
     {
-        if (!OperatingSystem.IsWindows()) return;
         var folder = Directory.CreateTempSubdirectory();
         try
         {
@@ -193,7 +192,6 @@ public class MarkdownPreviewTests
     [Fact]
     public void OnlyEmbedsRelativeImageWithDocumentDirectory()
     {
-        if (!OperatingSystem.IsWindows()) return;
         var folder = Directory.CreateTempSubdirectory();
         try
         {
@@ -208,6 +206,34 @@ public class MarkdownPreviewTests
             Assert.DoesNotContain("<img", MarkdownPreview.Render("![例](../image.png)", child.FullName));
             Assert.DoesNotContain("<img", MarkdownPreview.Render("![例](%2E%2E%2Fimage.png)", child.FullName));
             Assert.DoesNotContain("<img", MarkdownPreview.Render($"![例](<{file}>)", folder.FullName));
+            Assert.Contains("data:image/png;base64,", MarkdownPreview.Render("![例](<child\\例.png>)", folder.FullName));
+            File.Create(Path.Combine(folder.FullName, "empty.png")).Dispose();
+            Assert.DoesNotContain("<img", MarkdownPreview.Render("![例](empty.png)", folder.FullName));
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void RejectsImageReachedThroughLink()
+    {
+        // Windowsでは、リンクの作成に管理者の権限が必要なことがある。
+        if (OperatingSystem.IsWindows()) return;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var outside = folder.CreateSubdirectory("outside");
+            var document = folder.CreateSubdirectory("document");
+            File.WriteAllBytes(Path.Combine(outside.FullName, "secret.png"), [1]);
+            File.CreateSymbolicLink(Path.Combine(document.FullName, "file.png"), Path.Combine(outside.FullName, "secret.png"));
+            Directory.CreateSymbolicLink(Path.Combine(document.FullName, "link"), outside.FullName);
+            Assert.DoesNotContain("<img", MarkdownPreview.Render("![例](file.png)", document.FullName));
+            Assert.DoesNotContain("<img", MarkdownPreview.Render("![例](link/secret.png)", document.FullName));
+            Assert.DoesNotContain("<img", MarkdownPreview.Render("![例](/etc/hosts.png)", document.FullName));
+            // 文書のフォルダー自体がリンクの場合は、その中の画像を表示する。
+            Assert.Contains("<img", MarkdownPreview.Render("![例](secret.png)", Path.Combine(document.FullName, "link")));
         }
         finally
         {
