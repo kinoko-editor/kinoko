@@ -7,7 +7,7 @@ import { markdown } from "@codemirror/lang-markdown"
 import { source, lineBreaks } from "./line-breaks.js"
 
 import {
-  openRich, hasRich, richElement, focusRich, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
+  openRich, hasRich, releaseRich, richElement, focusRich, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
   richDocument, richSegments, richRange, replaceRich
 } from "./rich.js"
 import { paint, reveal } from "./dom-search.js"
@@ -48,8 +48,27 @@ const view = new EditorView({ parent: document.body })
 richElement().hidden = true
 let deferred
 let composing = false
+// 変換中の文字は履歴に残さない。リッチ編集は確定した内容だけを渡し、ソース編集は取り消したら変換前の状態へ戻す。
+let uncommitted
+let beforeComposition
+function commitRich(value) {
+  if (composing) uncommitted = { id: current, value }
+  else {
+    uncommitted = null
+    updateSource(view, value)
+  }
+}
+function discardComposition() {
+  const before = beforeComposition
+  if (composing || !before) return
+  beforeComposition = null
+  if (rich || before.id !== current || before.state === view.state || !view.state.doc.eq(before.state.doc)) return
+  const scroll = view.scrollSnapshot()
+  view.setState(before.state)
+  view.dispatch({ effects: scroll })
+}
 document.addEventListener("compositionstart", () => {
-  if (rich) view.dispatch({ annotations: isolateHistory.of("before") })
+  if (!rich && !beforeComposition) beforeComposition = { id: current, state: view.state }
   composing = true
   host.postMessage({ composing: true })
 })
@@ -62,9 +81,11 @@ document.addEventListener("compositionend", () => {
       deferred = null
       show(action)
     }
-    if (rich) view.dispatch({ annotations: isolateHistory.of("after") })
+    if (uncommitted?.id === current) commitRich(uncommitted.value)
     host.postMessage({ composing: false })
   }, 0)
+  // ソース編集の部品が、変換の終わりを本文へ反映するのを待つ。
+  setTimeout(discardComposition, 80)
 })
 
 function rememberRich() {
@@ -83,7 +104,7 @@ function restoreRich() {
   if (hasRich(current, text)) {
     if (known) selectRich(link.from, link.to)
     focusRich()
-  } else openRich(current, text, value => updateSource(view, value, composing), known ? link : undefined, false)
+  } else openRich(current, text, commitRich, known ? link : undefined, false)
   if (!known) selectRich(toRich(selection.main.from), toRich(selection.main.to))
   links.set(current, { doc, source: selection, ...richPosition() })
 }
@@ -270,11 +291,17 @@ host.addEventListener("message", ({ data }) => {
     return
   }
   if (!current || composing) return
+  if (data.action === "release") {
+    if (rich) rememberRich()
+    rich = false
+    releaseRich()
+    return
+  }
   if (rich) {
     if (data.action === "undo" || data.action === "redo") {
       const selection = richPosition()
       if ((data.action === "undo" ? undo : redo)(view))
-        openRich(current, view.state.doc.toString(), value => updateSource(view, value, composing), selection)
+        openRich(current, view.state.doc.toString(), commitRich, selection)
     } else if (data.action === "copy") {
       focusRich()
       document.execCommand("copy")
@@ -302,7 +329,7 @@ window.addEventListener("keydown", event => {
     event.stopImmediatePropagation()
     const selection = richPosition()
     const command = event.code === "KeyY" || event.shiftKey ? redo : undo
-    if (command(view)) openRich(current, view.state.doc.toString(), value => updateSource(view, value, composing), selection)
+    if (command(view)) openRich(current, view.state.doc.toString(), commitRich, selection)
     return
   }
   if (event.ctrlKey && !event.altKey && event.code === "KeyS") {

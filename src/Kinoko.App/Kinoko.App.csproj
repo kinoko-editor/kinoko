@@ -37,7 +37,7 @@
   </ItemGroup>
 
   <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild"
-          Inputs="../Kinoko.Web/task-list.js;../Kinoko.Web/table-breaks.js;../Kinoko.Web/task-item.js;../Kinoko.Web/list-structure.js;../Kinoko.Web/diagram.js;../Kinoko.Web/code-colors.js;../Kinoko.Web/dom-search.js;../Kinoko.Web/text-changes.js;../Kinoko.Web/position.js;../Kinoko.Web/rich.js;../Kinoko.Web/source.js;../Kinoko.Web/line-breaks.js;../Kinoko.Web/build.mjs;../Kinoko.Web/package-lock.json;../Kinoko.Web/package.json"
+          Inputs="../Kinoko.Web/task-list.js;../Kinoko.Web/table-start.js;../Kinoko.Web/blocks.js;../Kinoko.Web/blank-lines.js;../Kinoko.Web/line-format.js;../Kinoko.Web/dark-highlight.js;../Kinoko.Web/table-breaks.js;../Kinoko.Web/task-item.js;../Kinoko.Web/list-structure.js;../Kinoko.Web/diagram.js;../Kinoko.Web/code-colors.js;../Kinoko.Web/dom-search.js;../Kinoko.Web/text-changes.js;../Kinoko.Web/position.js;../Kinoko.Web/rich.js;../Kinoko.Web/source.js;../Kinoko.Web/line-breaks.js;../Kinoko.Web/build.mjs;../Kinoko.Web/package-lock.json;../Kinoko.Web/package.json"
           Outputs="../Kinoko.Web/dist/source.js;../Kinoko.Web/dist/diagram.js;../Kinoko.Web/dist/code-colors.js;../Kinoko.Web/dist/NOTICE.txt">
     <Exec WorkingDirectory="../Kinoko.Web" Command="npm ci --ignore-scripts --no-fund --no-audit" />
     <Exec WorkingDirectory="../Kinoko.Web" Command="node build.mjs" />

@@ -7,9 +7,9 @@
 | 項目 | 内容 |
 | --- | --- |
 | 正式名称 | Kinoko Editor - キノコエディタ |
-| 実行ファイル名 | `kinoko.exe` |
+| 実行ファイル名 | Windows版は `kinoko.exe`、Mac版は `Kinoko Editor.app` |
 | ライセンス | MIT License |
-| 対象OS | Windows 11（x64） |
+| 対象OS | Windows 11（x64）、macOS 15以降（Apple シリコン）。Mac版は開発中 |
 
 Markdownを知らない人でも使えるMarkdownエディタを開発する。軽量・高速でシンプルな設計と直感的な操作性を重視し、初期公開版から文書の閲覧・編集・保存に対応する。
 
@@ -52,10 +52,10 @@ Markdownを知らない人でも使えるMarkdownエディタを開発する。�
 
 | 用途 | 採用技術 |
 | --- | --- |
-| 言語・実行基盤 | C#、.NET 10（`net10.0-windows`） |
-| UI・設計パターン | WPF、MVVM |
+| 言語・実行基盤 | C#、.NET 10（共通部分とMac版は `net10.0`、Windows版は `net10.0-windows`） |
+| UI・設計パターン | Windows版はWPF、Mac版はAvalonia。どちらもMVVM |
 | Markdown解析 | Markdig |
-| HTML表示 | WebView2 |
+| HTML表示 | Windows版はWebView2、Mac版はmacOS標準のWebKit |
 | 単体テスト | xUnit |
 | CI | GitHub Actions |
 
@@ -63,7 +63,14 @@ Markdownを知らない人でも使えるMarkdownエディタを開発する。�
 
 リッチ編集にはTiptap、ソース編集にはCodeMirror 6を使用する。
 
-新規ライブラリは、導入前に必要性、ライセンス、保守状況を確認し、その結果を添えて導入を提案する。
+新規ライブラリは、導入前に必要性、ライセンス、保守状況、通信の有無を確認し、その結果を添えて導入を提案する。
+
+### Windows版とMac版の分担
+
+- 文書の読み書き、Markdown変換、編集画面の部品は共有し、`Kinoko.Core`、`Kinoko.Markdown`、`Kinoko.Web` に置く。画面とOSに固有の機能は `Kinoko.App`（Windows版）と `Kinoko.Mac`（Mac版）に分ける。
+- 共有部分でOSごとに処理を分ける場合は、対象のOSと理由をコメントで示し、それぞれのOSでテストする。
+- 版番号は共通とする。公開の時期は別々にできる。
+- Avaloniaは、ビルド時に匿名の利用情報を開発元へ送る。Mac版をビルドするときは、手元とCIの両方で環境変数 `AVALONIA_TELEMETRY_OPTOUT=1` を設定する。
 
 ## 4. ディレクトリ構成
 
@@ -77,6 +84,7 @@ kinoko/
 ├── src/
 │   ├── Kinoko.App/
 │   ├── Kinoko.Core/
+│   ├── Kinoko.Mac/
 │   ├── Kinoko.Markdown/
 │   └── Kinoko.Web/
 ├── tests/
@@ -135,13 +143,14 @@ GitHub Flowを採用する。`main` は常にビルド可能な状態に保ち�
 - 機能追加時は必要な単体テストを作成する。
 - 不具合修正時は可能な限り回帰テストを追加する。
 - 実装やビルド設定の変更後はビルドと関連テストを実施し、既存機能への影響を確認する。文書のみの変更ではビルドと関連テストを省略できる。
+- 共有部分を変更した場合は、Windows版とMac版の両方への影響を確認する。
 - 未実施のテストがある場合は、対象と理由を明示する。
 - 警告は原因を調査し、安易に抑制しない。
 
 ## 8. セキュリティ
 
 - Markdownファイルは信頼できない入力として扱う。
-- Markdownから生成したHTMLにはXSS対策を施し、WebView2で文書由来の任意のJavaScriptが実行されないようにする。
+- Markdownから生成したHTMLにはXSS対策を施し、表示画面（WebView2、WebKit）で文書由来の任意のJavaScriptが実行されないようにする。
 - アプリケーションからの外部通信は原則禁止とする。文書内の画像などによる外部リソースの読み込みも対象とする。
 - 文書内のリンクや画像参照などを通じたローカルファイルへの不正アクセスを防止する。
 - 機密情報をログに出力しない。

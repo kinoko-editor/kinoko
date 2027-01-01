@@ -30,7 +30,12 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
     {
         (FileNotFoundException or DirectoryNotFoundException, _) =>
             "ファイルまたはフォルダーが見つかりません。名前や保存場所が変更された可能性があります。",
+        (UnauthorizedAccessException, _) when OperatingSystem.IsMacOS() =>
+            "アクセスが許可されていません。読み取り専用やロックの設定、フォルダーの権限を確認してください。",
         (UnauthorizedAccessException, _) => "アクセスが許可されていません。読み取り専用の設定やフォルダーの権限を確認してください。",
+        // macOSでは、Windowsと異なる番号で理由が返る。
+        (IOException, 35) when OperatingSystem.IsMacOS() => "別のアプリがファイルを使用しています。",
+        (IOException, 28 or 69) when OperatingSystem.IsMacOS() => "保存先の空き容量が不足しています。",
         (IOException, 32 or 33) => "別のアプリがファイルを使用しています。",
         (IOException, 39 or 112) => "保存先の空き容量が不足しています。",
         _ => error.Message
