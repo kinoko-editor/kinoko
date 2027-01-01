@@ -7,13 +7,13 @@ namespace Kinoko.Mac;
 public partial class App : Application
 {
     private MainWindow? _window;
+    private bool _confirmed;
 
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
         // アプリ名のメニューは起動の最初に読み取られるため、ウインドウより先に用意する。
-        MainMenu.AttachTo(this, () => _ = _window?.ShowVersionAsync(),
-            () => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.TryShutdown());
+        MainMenu.AttachTo(this, () => _window?.ShowVersionAsync() ?? Task.CompletedTask, QuitAsync);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -22,15 +22,12 @@ public partial class App : Application
         {
             var window = _window = new MainWindow();
             desktop.MainWindow = window;
-            bool confirmed = false;
+            // Dockからの終了、ログアウト、再起動。確認が要る場合だけ止め、ほかのアプリの終了を妨げない。
             desktop.ShutdownRequested += async (_, e) =>
             {
-                if (confirmed) return;
-                // 確認の答えを待つ間は終了を止め、承諾された後でもう一度終了する。
+                if (_confirmed || !window.NeedsConfirmation) return;
                 e.Cancel = true;
-                if (!await window.CloseAllTabsAsync()) return;
-                confirmed = true;
-                desktop.Shutdown();
+                await QuitAsync();
             };
             if (this.TryGetFeature<IActivatableLifetime>() is { } activation)
                 activation.Activated += (_, e) =>
@@ -41,5 +38,13 @@ public partial class App : Application
             MainMenu.AttachTo(window);
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    // 未保存の文書をすべて確認し、承諾された場合だけ終了する。
+    private async Task QuitAsync()
+    {
+        if (_window is null || !await _window.CloseAllTabsAsync()) return;
+        _confirmed = true;
+        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 }

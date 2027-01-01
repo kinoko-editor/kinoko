@@ -60,13 +60,22 @@
                             </ResourceDictionary>
                         </ComboBox.Resources>
                     </ComboBox>
-                    <Button HorizontalAlignment="Left" Click="OnNewClick" ToolTip.Tip="新規作成（⌘N）" AutomationProperties.Name="新規作成">
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <Path Data="M6,0 L6,12 M0,6 L12,6" StrokeThickness="1.5" VerticalAlignment="Center"
-                                  Stroke="{Binding $parent[Button].Foreground}" />
-                            <TextBlock Text="新規作成" FontWeight="SemiBold" />
-                        </StackPanel>
-                    </Button>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Click="OnNewClick" ToolTip.Tip="新規作成（⌘N）" AutomationProperties.Name="新規作成">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Path Data="M6,0 L6,12 M0,6 L12,6" StrokeThickness="1.5" VerticalAlignment="Center"
+                                      Stroke="{Binding $parent[Button].Foreground}" />
+                                <TextBlock Text="新規作成" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="OnOpenClick" ToolTip.Tip="開く（⌘O）" AutomationProperties.Name="開く">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Path Data="M0,11 L0,1 L5,1 L6.5,3 L13,3 L13,11 Z M0,5 L13,5" StrokeThickness="1.3" VerticalAlignment="Center"
+                                      Stroke="{Binding $parent[Button].Foreground}" />
+                                <TextBlock Text="開く" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </DockPanel>
             </Border>
         </Border>
@@ -110,7 +119,7 @@
             </DockPanel>
         </Border>
         <Panel>
-            <TextBlock x:Name="EmptyNotice" Text="新規作成（⌘N）で文書を作成できます" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" />
+            <TextBlock x:Name="EmptyNotice" Text="新規作成（⌘N）か、開く（⌘O）で始められます" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" />
             <mac:ViewerPane x:Name="Viewer" IsVisible="False" />
             <mac:EditorPane x:Name="Editor" IsVisible="False" />
         </Panel>

@@ -65,10 +65,12 @@ internal sealed class EditorPane : WebPane
     {
         var text = _opened.ContainsKey(tab.Id) ? null : tab.Source;
         _opened[tab.Id] = Path.GetDirectoryName(tab.FilePath);
+        var caret = tab.Caret is { } target ? new { line = target.Line, column = target.Column } : null;
+        tab.Caret = null;
         return SendAsync(new
         {
             action = "show", id = tab.Id, text, dark, spacing = spacing.Variables,
-            rich = tab.Mode == "リッチ編集", line = tab.TopLine, caret = (object?)null
+            rich = tab.Mode == "リッチ編集", line = tab.TopLine, caret
         });
     }
 

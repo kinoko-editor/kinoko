@@ -12,24 +12,76 @@ public class DocumentWorkflowTests
         public List<string> Shown { get; } = [];
         public Action<string>? Before { get; init; }
 
-        private T Next<T>(string name)
+        private Task<T> Next<T>(string name)
         {
             Shown.Add(name);
             Before?.Invoke(name);
             Assert.True(_answers.Count > 0, "想定外の確認: " + string.Join(", ", Shown));
-            return (T)_answers.Dequeue()!;
+            return Task.FromResult((T)_answers.Dequeue()!);
         }
 
-        public string? ChooseSavePath(Document d, DocumentEncoding e, string? x) => Next<string?>("path:" + e);
-        public DocumentEncoding? ChooseEncoding(string p, byte[] b) => Next<DocumentEncoding?>("encoding");
-        public UnsavedChoice ConfirmUnsaved(Document d, int n, int total) => Next<UnsavedChoice>($"unsaved:{d.Name}:{n}/{total}");
-        public ConflictChoice ResolveConflict(Document d) => Next<ConflictChoice>("conflict");
-        public bool ConfirmReload(Document d) => Next<bool>("reload");
-        public SaveFailureChoice ReportSaveFailure(Document d, string m, bool retry) => Next<SaveFailureChoice>("failure:" + retry);
-        public UnencodableChoice ReportUnencodable(Document d, UnencodableTextException e) => Next<UnencodableChoice>("unencodable");
+        public Task<int> ChooseAsync(string t, string h, string b, string[] c, int i) => Next<int>("choose:" + h);
+        public Task<string?> ChooseSavePathAsync(Document d, DocumentEncoding e, string? x) => Next<string?>("path:" + e);
+        public Task<DocumentEncoding?> ChooseEncodingAsync(string p, byte[] b) => Next<DocumentEncoding?>("encoding");
+        public Task<UnsavedChoice> ConfirmUnsavedAsync(Document d, int n, int total) => Next<UnsavedChoice>($"unsaved:{d.Name}:{n}/{total}");
+        public Task<ConflictChoice> ResolveConflictAsync(Document d) => Next<ConflictChoice>("conflict");
+        public Task<bool> ConfirmReloadAsync(Document d) => Next<bool>("reload");
+        public Task<SaveFailureChoice> ReportSaveFailureAsync(Document d, string m, bool retry) => Next<SaveFailureChoice>("failure:" + retry);
+        public Task<UnencodableChoice> ReportUnencodableAsync(Document d, UnencodableTextException e) => Next<UnencodableChoice>("unencodable");
         public void Locate(Document d, int line, int column) => Shown.Add($"locate:{line}:{column}");
-        public void ReportReloadFailure(Document d, string m) => Shown.Add("reload-failure");
+        public Task ReportReloadFailureAsync(Document d, string m)
+        {
+            Shown.Add("reload-failure");
+            return Task.CompletedTask;
+        }
     }
+
+    // 文言と選択肢の並びは共通の処理に任せ、選んだ位置だけを返す画面。
+    private sealed class Choices(int answer) : IDocumentPrompts
+    {
+        public (string Title, string Heading, string Body, string[] Choices, int Default) Shown { get; private set; }
+
+        public Task<int> ChooseAsync(string title, string heading, string body, string[] choices, int defaultIndex)
+        {
+            Shown = (title, heading, body, choices, defaultIndex);
+            // 閉じた場合と同じく、範囲外は最後の選択肢とする。
+            return Task.FromResult(answer < 0 ? choices.Length - 1 : answer);
+        }
+
+        public Task<string?> ChooseSavePathAsync(Document d, DocumentEncoding e, string? x) => throw new NotSupportedException();
+        public Task<DocumentEncoding?> ChooseEncodingAsync(string p, byte[] b) => throw new NotSupportedException();
+        public void Locate(Document d, int line, int column) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(0, UnsavedChoice.Save, ConflictChoice.SaveAs, SaveFailureChoice.SaveAs, SaveFailureChoice.SaveAs, UnencodableChoice.Locate, true)]
+    [InlineData(1, UnsavedChoice.Discard, ConflictChoice.Reload, SaveFailureChoice.Retry, SaveFailureChoice.Back, UnencodableChoice.SaveAsUtf8, false)]
+    [InlineData(-1, UnsavedChoice.Cancel, ConflictChoice.Cancel, SaveFailureChoice.Back, SaveFailureChoice.Back, UnencodableChoice.Cancel, false)]
+    public async Task ChosenPositionMapsToTheShownOperation(int answer, UnsavedChoice unsaved, ConflictChoice conflict,
+        SaveFailureChoice retryable, SaveFailureChoice final, UnencodableChoice unencodable, bool first)
+    {
+        var screen = new Choices(answer);
+        IDocumentPrompts prompts = screen;
+        var document = New("一", "甲");
+
+        Assert.Equal(unsaved, await prompts.ConfirmUnsavedAsync(document, 2, 3));
+        Assert.Contains("2 / 3", screen.Shown.Title);
+        Assert.Equal(conflict, await prompts.ResolveConflictAsync(document));
+        Assert.Equal(retryable, await prompts.ReportSaveFailureAsync(document, "理由", true));
+        Assert.Contains("理由", screen.Shown.Body);
+        Assert.Equal(final, await prompts.ReportSaveFailureAsync(document, "理由", false));
+        Assert.Equal(unencodable, await prompts.ReportUnencodableAsync(document, new UnencodableTextException("📚", 12, 8)));
+        Assert.Contains("12行 8列", screen.Shown.Body);
+        Assert.Equal(first, await prompts.ReportOpenFailureAsync("/一.md", "理由"));
+
+        Assert.Equal(first, await prompts.ConfirmReloadAsync(document));
+        // 破棄につながる確認では、取り消しを初期選択にする。
+        Assert.Equal("キャンセル", screen.Shown.Choices[screen.Shown.Default]);
+    }
+
+    [Fact]
+    public void DecomposedNameIsTheSameFileOnlyOnMac() =>
+        Assert.Equal(OperatingSystem.IsMacOS(), DocumentWorkflow.IsSamePath("/メモ/がぞう.md", "/メモ/か\u3099ぞう.md"));
 
     private static Document Open(string path, DocumentEncoding encoding = DocumentEncoding.Utf8)
     {

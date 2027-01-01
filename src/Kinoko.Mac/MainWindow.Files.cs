@@ -1,0 +1,176 @@
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Kinoko.Core;
+
+namespace Kinoko.Mac;
+
+// ファイルの読込・保存・終了と、その確認画面を扱う。
+public partial class MainWindow : IDocumentPrompts
+{
+    // 種類の名前はほかのアプリの登録で変わることがあるため、拡張子だけで指定する。
+    private static readonly FilePickerFileType MarkdownFiles = new("Markdown") { Patterns = ["*.md", "*.markdown"] };
+
+    private readonly DocumentWorkflow _workflow;
+
+    /// <summary>ファイルの操作や確認の途中かどうか。答えを待つ間に、別の操作を始めさせない。</summary>
+    public bool IsBusy { get; private set; }
+
+    /// <summary>終了の前に、利用者の判断や操作の完了を待つ必要があるかどうか。</summary>
+    public bool NeedsConfirmation => IsBusy || Editor.IsComposing || _model.Tabs.Any(tab => tab.IsDirty);
+
+    public Task OpenAsync() => RunFileOperationAsync(async () =>
+    {
+        while (await PickFileAsync() is { } path && !await OpenPathAsync(path)) { }
+    });
+
+    public Task OpenFilesAsync(IEnumerable<string> paths) => RunFileOperationAsync(async () =>
+    {
+        foreach (var path in paths)
+        {
+            string? target = path;
+            while (target is not null && !await OpenPathAsync(target)) target = await PickFileAsync();
+        }
+    });
+
+    public Task SaveAsync() => SaveSelectedAsync(_workflow.SaveAsync);
+    public Task SaveAsAsync() => SaveSelectedAsync(document => _workflow.SaveAsAsync(document));
+
+    public async Task CloseTabOrWindowAsync()
+    {
+        if (SelectedTab is { } tab) await CloseTabsAsync([tab]);
+        else Close();
+    }
+
+    /// <returns>すべてのタブを閉じた場合だけtrue。取り消した場合は1つも閉じない。</returns>
+    public Task<bool> CloseAllTabsAsync() => CloseTabsAsync([.. _model.Tabs]);
+
+    private async Task<bool> CloseTabsAsync(DocumentTab[] tabs)
+    {
+        bool closed = false;
+        await RunFileOperationAsync(async () =>
+        {
+            if (!await _workflow.ConfirmCloseAsync([.. tabs.Select(tab => tab.Document)])) return;
+            foreach (var tab in tabs) await RemoveTabAsync(tab);
+            closed = true;
+        });
+        return closed;
+    }
+
+    private async Task RemoveTabAsync(DocumentTab tab)
+    {
+        int index = Tabs.SelectedIndex;
+        _model.Tabs.Remove(tab);
+        if (_shown == tab) _shown = null;
+        if (Tabs.SelectedIndex < 0 && _model.Tabs.Count > 0) Tabs.SelectedIndex = Math.Min(index, _model.Tabs.Count - 1);
+        await Editor.CloseAsync(tab);
+    }
+
+    private async Task RunFileOperationAsync(Func<Task> operation)
+    {
+        if (IsBusy) return;
+        if (Editor.IsComposing)
+        {
+            ShowCompositionNotice("変換を確定または取り消してから、もう一度操作してください。");
+            return;
+        }
+        IsBusy = true;
+        StateChanged?.Invoke();
+        try
+        {
+            // 編集画面から送信済みの変更を受け取り終えてから、保存や終了の判断をする。
+            await TryCaptureAsync();
+            await operation();
+        }
+        finally
+        {
+            IsBusy = false;
+            StateChanged?.Invoke();
+        }
+    }
+
+    private Task SaveSelectedAsync(Func<Document, Task<bool>> save) => RunFileOperationAsync(async () =>
+    {
+        if (SelectedTab is not { } tab) return;
+        var path = tab.FilePath;
+        // 保存先が変わると、相対参照の画像を表示できる範囲も変わる。
+        if (await save(tab.Document) && tab.FilePath != path && SelectedTab == tab) _ = RefreshAsync();
+    });
+
+    /// <returns>別のファイルを選び直す場合だけfalse。</returns>
+    private async Task<bool> OpenPathAsync(string path)
+    {
+        try
+        {
+            path = Path.GetFullPath(path);
+            if (_model.Tabs.FirstOrDefault(tab => DocumentWorkflow.IsSamePath(tab.FilePath, path)) is { } opened)
+            {
+                Tabs.SelectedItem = opened;
+                Tabs.ScrollIntoView(opened);
+                return true;
+            }
+            if (Path.GetExtension(path).ToLowerInvariant() is not (".md" or ".markdown"))
+                throw new IOException("Markdownファイル（.md）を選んでください。");
+            if (await _workflow.ReadAsync(path) is not { } content) return true;
+            var document = new Document(Path.GetFileName(path));
+            document.Load(path, content);
+            AddTab(new DocumentTab(document) { Mode = "閲覧" });
+            return true;
+        }
+        catch (Exception ex) when (DocumentWorkflow.IsFileError(ex))
+        {
+            return !await ((IDocumentPrompts)this).ReportOpenFailureAsync(path, DocumentWorkflow.Describe(ex));
+        }
+    }
+
+    private async Task<string?> PickFileAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [MarkdownFiles] });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    Task<int> IDocumentPrompts.ChooseAsync(string title, string heading, string body, string[] choices, int defaultIndex)
+    {
+        Reopen();
+        return MessageDialog.ShowAsync(this, title, heading, body, choices, defaultIndex);
+    }
+
+    async Task<string?> IDocumentPrompts.ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath)
+    {
+        var folder = Path.GetDirectoryName(document.Path) is { } directory ? await StorageProvider.TryGetFolderFromPathAsync(directory) : null;
+        while (true)
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = $"名前を付けて保存（{DocumentTab.GetEncodingName(encoding)}・{DocumentTab.GetLineBreakName(document.Text)}）",
+                FileTypeChoices = [MarkdownFiles],
+                DefaultExtension = "md",
+                SuggestedFileName = document.Path is null ? document.Name + ".md" : document.Name,
+                SuggestedStartLocation = folder
+            });
+            if (file?.TryGetLocalPath() is not { } path) return null;
+            if (!DocumentWorkflow.IsSamePath(path, excludedPath)) return path;
+            await ((IDocumentPrompts)this).ChooseAsync("名前を付けて保存", "元のファイルは選べません",
+                "元のファイルを残すため、別の名前か場所を指定してください。", ["選び直す"]);
+        }
+    }
+
+    Task<DocumentEncoding?> IDocumentPrompts.ChooseEncodingAsync(string path, byte[] bytes)
+    {
+        Reopen();
+        return EncodingDialog.ShowAsync(this, path, bytes);
+    }
+
+    void IDocumentPrompts.Reveal(Document document) => Tabs.SelectedItem = _model.Tabs.First(tab => tab.Document == document);
+
+    void IDocumentPrompts.Locate(Document document, int line, int column)
+    {
+        var tab = _model.Tabs.First(tab => tab.Document == document);
+        tab.Mode = "ソース編集";
+        tab.Caret = (line, column);
+        Tabs.SelectedItem = tab;
+        UpdateControls();
+        _ = RefreshAsync();
+    }
+
+    private async void OnOpenClick(object? sender, RoutedEventArgs e) => await OpenAsync();
+}

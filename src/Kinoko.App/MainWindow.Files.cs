@@ -101,8 +101,7 @@ public partial class MainWindow : IDocumentPrompts
         }
         catch (Exception ex) when (DocumentWorkflow.IsFileError(ex))
         {
-            return ChoiceDialog.Show(this, "読込エラー", "文書を開けません", $"{path}\n\n{DocumentWorkflow.Describe(ex)}",
-                ["別のファイルを選ぶ", "戻る"]) != 0;
+            return !await ((IDocumentPrompts)this).ReportOpenFailureAsync(path, DocumentWorkflow.Describe(ex));
         }
     }
 
@@ -201,7 +200,10 @@ public partial class MainWindow : IDocumentPrompts
     private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e) =>
         e.Cancel = _model.Tabs.Any(t => t.IsDirty);
 
-    string? IDocumentPrompts.ChooseSavePath(Document document, DocumentEncoding encoding, string? excludedPath)
+    Task<int> IDocumentPrompts.ChooseAsync(string title, string heading, string body, string[] choices, int defaultIndex) =>
+        Task.FromResult(ChoiceDialog.Show(this, title, heading, body, choices, defaultIndex));
+
+    Task<string?> IDocumentPrompts.ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath)
     {
         var dialog = new SaveFileDialog
         {
@@ -217,55 +219,11 @@ public partial class MainWindow : IDocumentPrompts
             e.Cancel = true;
             MessageBox.Show(this, "元のファイルを残すため、別の名前か場所を指定してください。", "名前を付けて保存");
         };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        return Task.FromResult(dialog.ShowDialog(this) == true ? dialog.FileName : null);
     }
 
-    DocumentEncoding? IDocumentPrompts.ChooseEncoding(string path, byte[] bytes) => EncodingDialog.Show(this, path, bytes);
-
-    UnsavedChoice IDocumentPrompts.ConfirmUnsaved(Document document, int number, int total) =>
-        ChoiceDialog.Show(this, total > 1 ? $"未保存の変更（{number} / {total}）" : "未保存の変更",
-            $"「{document.Name}」の変更を保存しますか？",
-            $"{document.Path ?? "まだ保存していない新規文書です。"}\n\n保存しない場合、変更した内容は失われます。",
-            ["保存", "破棄", "キャンセル"]) switch
-        {
-            0 => UnsavedChoice.Save,
-            1 => UnsavedChoice.Discard,
-            _ => UnsavedChoice.Cancel
-        };
-
-    ConflictChoice IDocumentPrompts.ResolveConflict(Document document) =>
-        ChoiceDialog.Show(this, "保存の競合", "別のアプリで更新されています",
-            $"{document.Path}\n\n現在の内容とディスク上の内容が異なるため、上書きを停止しました。",
-            ["別名保存", "再読み込み", "キャンセル"]) switch
-        {
-            0 => ConflictChoice.SaveAs,
-            1 => ConflictChoice.Reload,
-            _ => ConflictChoice.Cancel
-        };
-
-    bool IDocumentPrompts.ConfirmReload(Document document) =>
-        ChoiceDialog.Show(this, "再読み込みの確認", "未保存の変更を破棄しますか？",
-            $"{document.Name}\n\n再読み込みすると、現在の編集内容は失われます。",
-            ["破棄して再読み込み", "キャンセル"], defaultIndex: 1) == 0;
-
-    SaveFailureChoice IDocumentPrompts.ReportSaveFailure(Document document, string message, bool canRetry)
-    {
-        string[] choices = canRetry ? ["別名で保存", "再試行", "編集に戻る"] : ["別名で保存", "編集に戻る"];
-        int choice = ChoiceDialog.Show(this, "保存エラー", "文書を保存できませんでした",
-            $"{document.Name}\n\n{message}\n\n元のファイルと編集中の内容は残っています。", choices);
-        return choice == 0 ? SaveFailureChoice.SaveAs
-            : canRetry && choice == 1 ? SaveFailureChoice.Retry : SaveFailureChoice.Back;
-    }
-
-    UnencodableChoice IDocumentPrompts.ReportUnencodable(Document document, UnencodableTextException error) =>
-        ChoiceDialog.Show(this, "保存できない文字", "一部の文字を保存できません",
-            $"{document.Name}　{error.Line}行 {error.Column}列\n\n{error.Message}",
-            ["該当箇所へ", "UTF-8で別名保存", "キャンセル"]) switch
-        {
-            0 => UnencodableChoice.Locate,
-            1 => UnencodableChoice.SaveAsUtf8,
-            _ => UnencodableChoice.Cancel
-        };
+    Task<DocumentEncoding?> IDocumentPrompts.ChooseEncodingAsync(string path, byte[] bytes) =>
+        Task.FromResult(EncodingDialog.Show(this, path, bytes));
 
     void IDocumentPrompts.Locate(Document document, int line, int column)
     {
@@ -276,8 +234,4 @@ public partial class MainWindow : IDocumentPrompts
         Mode.SetCurrentValue(ComboBox.SelectedItemProperty, tab.Mode);
         RefreshPreview();
     }
-
-    void IDocumentPrompts.ReportReloadFailure(Document document, string message) =>
-        ChoiceDialog.Show(this, "読込エラー", "再読み込みできませんでした",
-            $"{document.Path}\n\n{message}\n\n編集中の内容は残っています。", ["編集に戻る"]);
 }
