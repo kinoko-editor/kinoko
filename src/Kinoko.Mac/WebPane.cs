@@ -43,6 +43,7 @@ internal abstract class WebPane : NativeWebView
             {
                 NativeApp.DisableNativeUndo(handle.WKWebView);
                 NativeApp.PreferMenuShortcuts(handle.WKWebView);
+                NativeApp.ReceiveFileDrops(handle.WKWebView);
             }
         }
         finally
