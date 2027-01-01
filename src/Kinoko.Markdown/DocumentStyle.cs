@@ -6,13 +6,14 @@ public static class DocumentStyle
     public const string LightColors = "background:white;color:#172f36;--accent:#005d54";
     public const string DarkColors = "background:#1e282c;color:#f5f5f5;--accent:#56decf";
 
-    /// <summary>scopeは文書全体を囲む要素。印刷や編集画面だけの指定で上書きできるよう、scopeの分は優先度に加えない。</summary>
+    /// <summary>行間などはDocumentSpacingの変数に従う。scopeは文書全体を囲む要素。印刷や編集画面だけの指定で上書きできるよう、scopeの分は優先度に加えない。</summary>
     public static string Get(string scope)
     {
         var root = $":where({scope})";
         // リッチ編集では、リストの項目とセルの中身が必ず段落になる。閲覧と高さをそろえるため、先頭の段落に余白を付けない。
+        // 空の段落にも同じ間隔を付け、Enterを押すたびに同じ幅だけ下がるようにする。表のセルの中の段落は改行だけを表す。
         return $$"""
-            {{root}}{font:16px/1.9 "Yu Gothic UI",sans-serif;margin:0;padding:24px clamp(32px,5vw,96px) 45vh;overflow-wrap:anywhere}
+            {{root}}{font:16px/var(--line) "Yu Gothic UI",sans-serif;margin:0;padding:24px clamp(32px,5vw,96px) 45vh;overflow-wrap:anywhere}
             {{root}} :is(h1,h2,h3,h4,h5,h6){line-height:1.4;margin:1.5em 0 .65em}
             {{root}} h1:first-child{margin-top:0;border-bottom:1px solid #839b994a;padding-bottom:12px}
             {{root}} :is(pre,code,th,blockquote){background:#80ada51c}
@@ -24,7 +25,13 @@ public static class DocumentStyle
             {{root}} :is(li,li>div,td,th)>p:first-child{margin-top:0}
             {{root}} :is(li,li>div,td,th)>p{margin-bottom:0}
             {{root}} :is(.task-list-item,li[data-checked]){list-style:none}
-            {{root}} li input[type=checkbox]{float:left;width:13px;height:13px;font:inherit;margin:.54em calc(1.6em - 13px) 0 -1.6em}
+            {{root}} li input[type=checkbox]{float:left;width:13px;height:13px;font:inherit;margin:calc((var(--line)*1em - 13px)/2) calc(1.6em - 13px) 0 -1.6em}
+            {{root}} p+p{margin-top:calc(var(--line)*var(--gap)*1em)}
+            {{root}} p:has(+p){margin-bottom:0}
+            {{root}} :is(td,th)>p+p{margin-top:0}
+            {{root}} :is(p,li){text-align:var(--align)}
+            {{root}} :is(h1,h2,h3,h4,h5,h6,pre,table){text-align:start}
+            {{root}} :is(td,th) p{text-align:inherit}
             {{root}} img{max-width:100%}
             {{root}} :is(a,.link){color:var(--accent);text-decoration:underline}
             """;

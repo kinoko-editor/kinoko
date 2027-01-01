@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Json;
+using Kinoko.Markdown;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -74,6 +76,16 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
           getSelection().addRange(rangeIn(segment, range.start, range.length))
         }
         """);
+
+    /// <summary>見ている行を保ったまま、表示中の文書の行間などを変える。</summary>
+    public async Task SetSpacingAsync(DocumentSpacing spacing)
+    {
+        var line = await GetPositionAsync();
+        await CoreWebView2.ExecuteScriptAsync($$"""
+            for (const [name, value] of Object.entries({{JsonSerializer.Serialize(spacing.Variables)}})) document.documentElement.style.setProperty(name, value)
+            """);
+        _position = (line, await RunPositionAsync($"scrollTo(0, topAt(anchors, {line.ToString("R", CultureInfo.InvariantCulture)}))"));
+    }
 
     public async Task GoToLineAsync(int line) =>
         _position = (line, await RunPositionAsync($"scrollTo(0, topAt(anchors, {line}))"));

@@ -212,7 +212,19 @@ window.kinokoGo = line => {
   restoreLine(line)
 }
 
-function show({ id, text, dark, rich: requested, line, caret }) {
+function applySpacing(spacing) {
+  for (const [name, value] of Object.entries(spacing)) document.documentElement.style.setProperty(name, value)
+}
+
+// 行間などを変えても、見ている行を保つ。
+window.kinokoSpacing = spacing => {
+  const position = composing ? null : window.kinokoPosition()
+  applySpacing(spacing)
+  if (position) restoreLine(position.line)
+}
+
+function show({ id, text, dark, spacing, rich: requested, line, caret }) {
+  applySpacing(spacing)
   const reload = current !== id || rich !== requested
   if (rich && current && reload) rememberRich()
   rich = requested

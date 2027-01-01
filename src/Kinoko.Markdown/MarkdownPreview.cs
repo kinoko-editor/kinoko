@@ -48,11 +48,12 @@ public static class MarkdownPreview
     }
 
     public static string Render(string source, string? directory = null, bool dark = false, bool includeLines = false,
-        PrintLayout? print = null, IReadOnlyDictionary<string, DiagramImage>? diagrams = null)
+        PrintLayout? print = null, IReadOnlyDictionary<string, DiagramImage>? diagrams = null, DocumentSpacing? spacing = null)
     {
         var document = Markdig.Markdown.Parse(source, Pipeline);
         TableLineBreak.Apply(document);
         if (includeLines) AddLines(document, source);
+        AddBlankLines(document, source, includeLines);
         using var writer = new StringWriter();
         var renderer = new HtmlRenderer(writer);
         Pipeline.Setup(renderer);
@@ -64,7 +65,7 @@ public static class MarkdownPreview
             <!doctype html><html lang="ja"><head><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             <style>
-            :root{color-scheme:{{(dark ? "dark" : "light")}}}
+            :root{color-scheme:{{(dark ? "dark" : "light")}};{{(spacing ?? DocumentSpacing.Default).Css}}}
             body{ {{(dark ? DocumentStyle.DarkColors : DocumentStyle.LightColors)}} }
             {{DocumentStyle.Get("body")}}
             ::highlight(kinoko-match){background:#ffe27a;color:#172f36}::highlight(kinoko-current){background:#ff9f45;color:#172f36}
@@ -77,7 +78,7 @@ public static class MarkdownPreview
 
     private static string GetPrintStyle(PrintLayout layout) => $$"""
         @page{size:A4 {{(layout.Landscape ? "landscape" : "portrait")}};margin:16mm;{{(layout.PageNumbers ? "@bottom-center{content:counter(page);font:12px sans-serif;color:#172f36}" : "")}}}
-        body{max-width:none;padding:0;font-size:14px;line-height:1.7}
+        body{max-width:none;padding:0;font-size:14px}
         pre{overflow:visible;white-space:pre-wrap;box-decoration-break:clone}
         table{display:table}
         h1,h2,h3,h4,h5,h6{break-after:avoid}tr,img{break-inside:avoid}img{max-height:240mm}
@@ -95,6 +96,36 @@ public static class MarkdownPreview
             int line = MarkdownOutline.GetLine(block, source);
             attributes.AddProperty("data-line", line.ToString(CultureInfo.InvariantCulture));
             attributes.AddProperty("data-end", (line + lines).ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
+    // 続けて空けた空行を、リッチ編集と同じ数の空の段落として表示する。1行目の空行は段落の区切りなので数えない。
+    private static void AddBlankLines(MarkdownDocument document, string source, bool includeLines)
+    {
+        var lines = source.Split('\n');
+        bool IsBlank(int line) => lines[line].AsSpan().Trim(" \t\r").IsEmpty;
+        var blocks = document.Where(block => block is not (FootnoteGroup or LinkReferenceDefinitionGroup)).ToList();
+        if (blocks.Count == 0) return;
+        foreach (var block in blocks) Insert(document.IndexOf(block), MarkdownOutline.GetLine(block, source));
+        // 閉じていないコードブロックの後の空行は、コードの一部として表示される。
+        if (!IsBlank(lines.Length - 1) || blocks[^1] is FencedCodeBlock { ClosingFencedCharCount: 0 }) return;
+        Insert(document.IndexOf(blocks[^1]) + 1, lines.Length - 1);
+
+        void Insert(int index, int end)
+        {
+            int start = end;
+            while (start > 0 && IsBlank(start - 1)) start--;
+            if (start > 0) start++;
+            for (int line = start; line < end; line++)
+            {
+                var blank = new ParagraphBlock { Inline = new ContainerInline().AppendChild(new HtmlInline("<br />")) };
+                if (includeLines)
+                {
+                    blank.GetAttributes().AddProperty("data-line", line.ToString(CultureInfo.InvariantCulture));
+                    blank.GetAttributes().AddProperty("data-end", (line + 1).ToString(CultureInfo.InvariantCulture));
+                }
+                document.Insert(index++, blank);
+            }
         }
     }
 

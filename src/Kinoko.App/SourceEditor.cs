@@ -111,14 +111,17 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
 
     public async Task InitializeEditorAsync() => await (_initialization ??= InitializeAsync());
 
-    public void ShowTab(DocumentTab tab, bool dark)
+    public void ShowTab(DocumentTab tab, bool dark, DocumentSpacing spacing)
     {
         var text = _loaded.ContainsKey(tab.Id) ? null : tab.Source;
         _loaded[tab.Id] = Path.GetDirectoryName(tab.FilePath);
         var caret = tab.Caret is { } target ? new { line = target.Line, column = target.Column } : null;
         tab.Caret = null;
-        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, rich = tab.Mode == "リッチ編集", line = tab.TopLine, caret }));
+        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, spacing = spacing.Variables, rich = tab.Mode == "リッチ編集", line = tab.TopLine, caret }));
     }
+
+    public Task SetSpacingAsync(DocumentSpacing spacing) =>
+        CoreWebView2.ExecuteScriptAsync($"window.kinokoSpacing({JsonSerializer.Serialize(spacing.Variables)})");
 
     public async Task<(Guid Id, double Line)?> GetPositionAsync()
     {

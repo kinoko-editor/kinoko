@@ -264,6 +264,11 @@
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE708;" />
                         </MenuItem.Icon>
                     </MenuItem>
+                    <MenuItem FontSize="12" Header="行間と間隔…" Click="OpenSpacing">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE8E9;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
                 </MenuItem>
                 <MenuItem Header="ヘルプ(_H)">
                     <MenuItem FontSize="12" Header="使い方" Click="OpenHelp">

@@ -51,4 +51,17 @@ public class SettingsFileTests
         File.WriteAllText(folder["settings.json"], "{\"Dark\":true,\"Future\":1}");
         Assert.True(new SettingsFile(folder["settings.json"]).Load().Dark);
     }
+
+    [Fact]
+    public void SpacingIsRestoredAndOldSettingsHaveNone()
+    {
+        using var folder = new TemporaryFolder();
+        var settings = new SettingsFile(folder["settings.json"]);
+        File.WriteAllText(folder["settings.json"], "{\"Dark\":true}");
+        Assert.Equal(new AppSettings { Dark = true }, settings.Load());
+        var changed = settings.Load() with { Line = 1.3, Gap = 0, Justify = false };
+        settings.Save(changed);
+        Assert.Equal(changed, settings.Load());
+        Assert.True(settings.Load().Dark);
+    }
 }
