@@ -1,9 +1,8 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
-using Kinoko.Core;
 
-namespace Kinoko.App;
+namespace Kinoko.Core;
 
+/// <summary>開いている文書と、その画面での状態。Windows版とMac版で共有する。</summary>
 public sealed class DocumentTab : INotifyPropertyChanged
 {
     public DocumentTab(Document document)
@@ -51,43 +50,12 @@ public sealed class DocumentTab : INotifyPropertyChanged
         int cr = text.Count(c => c == '\r') - crlf;
         return (crlf > 0, lf > 0, cr > 0) switch
         {
+            // 改行のない文書は、これから入る改行を示す。Mac版の新規文書はLFとする。
+            (false, false, false) when OperatingSystem.IsMacOS() => "LF",
             (_, false, false) => "CRLF",
             (false, true, false) => "LF",
             (false, false, true) => "CR",
             _ => "混在"
         };
-    }
-}
-
-public sealed class MainWindowViewModel : INotifyPropertyChanged
-{
-    private int _number;
-    private int _zoom = 100;
-
-    public ObservableCollection<DocumentTab> Tabs { get; } = [];
-    public string[] Modes { get; } = ["閲覧", "リッチ編集", "ソース編集"];
-
-    public int Zoom
-    {
-        get => _zoom;
-        set
-        {
-            _zoom = Math.Clamp(value, 80, 150);
-            PropertyChanged?.Invoke(this, new(nameof(Zoom)));
-            PropertyChanged?.Invoke(this, new(nameof(BodySize)));
-        }
-    }
-
-    public double BodySize => Zoom * 0.16;
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public DocumentTab CreateTab()
-    {
-        if (Tabs.Count == 0) _number = 0;
-        string name;
-        // 復元した新規文書と同じ名前を付けない。
-        do name = $"無題 {++_number}";
-        while (Tabs.Any(tab => tab.Document.Name == name));
-        return new DocumentTab(new Document(name));
     }
 }

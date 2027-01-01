@@ -35,10 +35,13 @@ jobs:
         working-directory: src/Kinoko.Web
         run: npm test
 
-  # Mac版と共有する部分を、対応する最も古いmacOS（Apple シリコン）で確かめる。
+  # Mac版と、Windows版と共有する部分を、対応する最も古いmacOS（Apple シリコン）で確かめる。
   test-mac:
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      # 画面部品のAvaloniaが、ビルド時に利用情報を送らないようにする。
+      AVALONIA_TELEMETRY_OPTOUT: 1
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,13 +52,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # 画面用の部品も、このビルドの中で作られる。
+      - name: Mac版のビルド
+        run: dotnet build src/Kinoko.Mac -c Release -warnaserror
       - name: 文書の読み書きのテスト
         run: dotnet test tests/Kinoko.Core.Tests -c Release -warnaserror
       - name: Markdown変換のテスト
         run: dotnet test tests/Kinoko.Markdown.Tests -c Release -warnaserror
       - name: 画面用部品のテスト
         working-directory: src/Kinoko.Web
-        run: |
-          npm ci --ignore-scripts --no-fund --no-audit
-          node build.mjs
-          npm test
+        run: npm test

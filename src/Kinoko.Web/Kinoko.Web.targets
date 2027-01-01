@@ -1,0 +1,13 @@
+<Project>
+  <ItemGroup>
+    <KinokoWebInput Include="$(MSBuildThisFileDirectory)*.js" Exclude="$(MSBuildThisFileDirectory)*.test.js" />
+    <KinokoWebInput Include="$(MSBuildThisFileDirectory)build.mjs;$(MSBuildThisFileDirectory)package.json;$(MSBuildThisFileDirectory)package-lock.json" />
+  </ItemGroup>
+
+  <!-- 編集画面などの部品を作る。Windows版とMac版のビルドから使う。 -->
+  <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild" Inputs="@(KinokoWebInput)"
+          Outputs="$(MSBuildThisFileDirectory)dist/source.js;$(MSBuildThisFileDirectory)dist/diagram.js;$(MSBuildThisFileDirectory)dist/code-colors.js;$(MSBuildThisFileDirectory)dist/NOTICE.txt">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="npm ci --ignore-scripts --no-fund --no-audit" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)" Command="node build.mjs" />
+  </Target>
+</Project>

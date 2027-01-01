@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AssemblyName>kinoko</AssemblyName>
+    <RootNamespace>Kinoko.Mac</RootNamespace>
+    <SatelliteResourceLanguages>ja</SatelliteResourceLanguages>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Avalonia.DesktopはWindowsとLinux用の部品も含むため、macOSに必要なものだけを参照する。 -->
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Native" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
+    <!-- ビルド時に匿名の利用情報を送る部品。環境変数の設定を忘れても送らないよう、使わない。 -->
+    <PackageReference Include="Avalonia.BuildServices" Version="12.0.0" ExcludeAssets="all" PrivateAssets="all" />
+    <ProjectReference Include="../Kinoko.Core/Kinoko.Core.csproj" />
+    <ProjectReference Include="../Kinoko.Markdown/Kinoko.Markdown.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="../Kinoko.Web/dist/source.js" LogicalName="Kinoko.Source.js" />
+    <EmbeddedResource Include="../Kinoko.Web/position.js" LogicalName="Kinoko.Position.js" />
+    <EmbeddedResource Include="../Kinoko.Web/dist/code-colors.js" LogicalName="Kinoko.CodeColors.js" />
+    <EmbeddedResource Include="Web/*" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Import Project="../Kinoko.Web/Kinoko.Web.targets" />
+</Project>
