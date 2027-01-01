@@ -19,6 +19,9 @@ internal static unsafe partial class NativeApp
     /// <summary>Web画面の上にファイルを落としたときに、そのパスを知らせる。</summary>
     public static event Action<IReadOnlyList<string>>? FilesDropped;
 
+    /// <summary>メニューバーの見出しが、選ばれて光っているかどうか。</summary>
+    public static bool IsMenuHighlighted => GetMainMenu() is var menu and not 0 && SendMessage(menu, GetSelector("highlightedItem")) != 0;
+
     public static void Hide() => Send("hide:");
     public static void HideOthers() => Send("hideOtherApplications:");
     public static void ShowAll() => Send("unhideAllApplications:");
@@ -48,7 +51,7 @@ internal static unsafe partial class NativeApp
     [UnmanagedCallersOnly]
     private static byte HandleShortcut(nint webView, nint selector, nint keyEvent)
     {
-        var menu = SendMessage(SendMessage(GetClass("NSApplication"), GetSelector("sharedApplication")), GetSelector("mainMenu"));
+        var menu = GetMainMenu();
         return menu != 0 && IsTrue(menu, selector, keyEvent) ? (byte)1 : _handleShortcut(webView, selector, keyEvent);
     }
 
@@ -134,6 +137,9 @@ internal static unsafe partial class NativeApp
     }
 
     private static nint GetPasteboard(nint drag) => SendMessage(drag, GetSelector("draggingPasteboard"));
+
+    private static nint GetMainMenu() =>
+        SendMessage(SendMessage(GetClass("NSApplication"), GetSelector("sharedApplication")), GetSelector("mainMenu"));
 
     private static nint CreateString(string value) => SendMessage(GetClass("NSString"), GetSelector("stringWithUTF8String:"), value);
 
