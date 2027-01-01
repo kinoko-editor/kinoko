@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using Kinoko.Core;
 using Kinoko.Markdown;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;

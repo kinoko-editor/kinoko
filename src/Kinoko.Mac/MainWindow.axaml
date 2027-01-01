@@ -1,0 +1,118 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="using:Kinoko.Core" xmlns:mac="using:Kinoko.Mac"
+        x:Class="Kinoko.Mac.MainWindow" x:DataType="core:MainWindowViewModel" Title="Kinoko Editor - キノコエディタ"
+        Width="1200" Height="800" MinWidth="800" MinHeight="450" WindowStartupLocation="CenterScreen">
+    <Window.Styles>
+        <Style Selector="ComboBox#Mode">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
+            <Setter Property="Foreground" Value="{DynamicResource Paper}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="ComboBox#Mode:pointerover /template/ Border#Background">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="ComboBox#Mode:pressed /template/ Border#Background">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
+        </Style>
+        <Style Selector="ComboBox#Mode:focus-visible /template/ Border#Background">
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="ListBox#Tabs ListBoxItem">
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="CornerRadius" Value="8,8,0,0" />
+            <Setter Property="BorderThickness" Value="0,0,0,3" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="ListBox#Tabs ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="Foreground" Value="{DynamicResource HoverInk}" />
+        </Style>
+        <Style Selector="ListBox#Tabs ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Paper}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+        </Style>
+        <Style Selector="DockPanel#StatusBar TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="10,0" />
+        </Style>
+    </Window.Styles>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Height="62" Background="{DynamicResource Panel}" Padding="12,6">
+            <Border Background="{DynamicResource Paper}" CornerRadius="9" BorderBrush="#508CA9A3" BorderThickness="1" Padding="6,0">
+                <DockPanel VerticalAlignment="Center">
+                    <ComboBox x:Name="Mode" DockPanel.Dock="Right" Width="136" Height="32" Margin="8,2,4,2" ItemsSource="{Binding Modes}"
+                              SelectionChanged="OnModeChanged" ToolTip.Tip="⌘1 閲覧　⌘2 リッチ編集　⌘3 ソース編集" AutomationProperties.Name="操作モード">
+                        <ComboBox.Resources>
+                            <ResourceDictionary>
+                                <!-- 標準の矢印は本文の色のため、Accentの背景に合わせる。 -->
+                                <ResourceDictionary.ThemeDictionaries>
+                                    <ResourceDictionary x:Key="Light">
+                                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="White" />
+                                    </ResourceDictionary>
+                                    <ResourceDictionary x:Key="Dark">
+                                        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="#1E282C" />
+                                    </ResourceDictionary>
+                                </ResourceDictionary.ThemeDictionaries>
+                            </ResourceDictionary>
+                        </ComboBox.Resources>
+                    </ComboBox>
+                    <Button HorizontalAlignment="Left" Click="OnNewClick" ToolTip.Tip="新規作成（⌘N）" AutomationProperties.Name="新規作成">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Data="M6,0 L6,12 M0,6 L12,6" StrokeThickness="1.5" VerticalAlignment="Center"
+                                  Stroke="{Binding $parent[Button].Foreground}" />
+                            <TextBlock Text="新規作成" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </DockPanel>
+            </Border>
+        </Border>
+        <DockPanel x:Name="StatusBar" DockPanel.Dock="Bottom" Height="34" x:DataType="core:DocumentTab" TextElement.FontSize="13"
+                   Background="{DynamicResource Panel}">
+            <TextBlock Text="{Binding Name}" MaxWidth="320" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Status}" />
+            <TextBlock x:Name="ModeName" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" />
+            <TextBlock HorizontalAlignment="Right" Text="{Binding Details}" />
+        </DockPanel>
+        <StackPanel x:Name="TabBar" DockPanel.Dock="Top" Orientation="Horizontal" Background="{DynamicResource Panel}">
+            <Button x:Name="PreviousTabs" Content="◀" Click="OnScrollTabs" AutomationProperties.Name="左へスクロール" ToolTip.Tip="左へ移動（右クリックでタブ一覧）" />
+            <ListBox x:Name="Tabs" ItemsSource="{Binding Tabs}" Margin="12,0,0,0" Background="Transparent" SelectionChanged="OnTabChanged"
+                     ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="開いている文書">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="core:DocumentTab">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock MinWidth="96" MaxWidth="320" TextTrimming="CharacterEllipsis" Text="{Binding Name}" VerticalAlignment="Center" Margin="8,0" />
+                            <Button MinHeight="28" Padding="5,0" Content="×" Click="OnCloseTabClick" ToolTip.Tip="タブを閉じる"
+                                    AutomationProperties.Name="{Binding Name, StringFormat='{}{0} を閉じる'}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Button x:Name="FollowingTabs" Content="▶" Click="OnScrollTabs" AutomationProperties.Name="右へスクロール" ToolTip.Tip="右へ移動（右クリックでタブ一覧）" />
+            <Button Content="＋" Click="OnNewClick" ToolTip.Tip="新規作成（⌘N）" AutomationProperties.Name="新規作成" />
+        </StackPanel>
+        <Border x:Name="CompositionNotice" DockPanel.Dock="Top" IsVisible="False" Background="{DynamicResource Panel}"
+                BorderBrush="{DynamicResource Accent}" BorderThickness="4,0,0,0" Padding="14,8">
+            <DockPanel>
+                <Button x:Name="CancelSwitch" DockPanel.Dock="Right" VerticalAlignment="Center" Content="切り替えを取り消す" Focusable="False" ClickMode="Press" Click="OnCancelSwitch" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="日本語入力を確定してください" FontWeight="SemiBold" />
+                    <TextBlock x:Name="CompositionMessage" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Panel>
+            <TextBlock x:Name="EmptyNotice" Text="新規作成（⌘N）で文書を作成できます" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" />
+            <mac:ViewerPane x:Name="Viewer" IsVisible="False" />
+            <mac:EditorPane x:Name="Editor" IsVisible="False" />
+        </Panel>
+    </DockPanel>
+</Window>

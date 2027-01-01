@@ -1,0 +1,67 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Kinoko.Mac.App" Name="Kinoko Editor" RequestedThemeVariant="Light">
+    <Application.Resources>
+        <!-- 配色はWindows版のApplyPaletteと同じ値にする。 -->
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="Paper" Color="White" />
+                    <SolidColorBrush x:Key="Panel" Color="#EAF3F1" />
+                    <SolidColorBrush x:Key="Ink" Color="#172F36" />
+                    <SolidColorBrush x:Key="Muted" Color="#42575E" />
+                    <SolidColorBrush x:Key="Accent" Color="#005D54" />
+                    <SolidColorBrush x:Key="Hover" Color="#A5DACF" />
+                    <SolidColorBrush x:Key="HoverInk" Color="Black" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="Paper" Color="#1E282C" />
+                    <SolidColorBrush x:Key="Panel" Color="#2C383C" />
+                    <SolidColorBrush x:Key="Ink" Color="WhiteSmoke" />
+                    <SolidColorBrush x:Key="Muted" Color="#BED0D4" />
+                    <SolidColorBrush x:Key="Accent" Color="Turquoise" />
+                    <SolidColorBrush x:Key="Hover" Color="#286763" />
+                    <SolidColorBrush x:Key="HoverInk" Color="White" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+    <Application.Styles>
+        <FluentTheme />
+        <Style Selector="Window">
+            <Setter Property="FontFamily" Value="Hiragino Sans" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Background" Value="{DynamicResource Paper}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="Button">
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusAdorner" Value="{x:Null}" />
+        </Style>
+        <Style Selector="Button.choice">
+            <Setter Property="Background" Value="{DynamicResource Panel}" />
+            <Setter Property="Padding" Value="14,4" />
+        </Style>
+        <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="Foreground" Value="{DynamicResource HoverInk}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#44809090" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+        </Style>
+    </Application.Styles>
+</Application>

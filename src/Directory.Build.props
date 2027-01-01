@@ -1,0 +1,9 @@
+<Project>
+  <!-- Windows版とMac版は、版番号と製品情報を共通にする。 -->
+  <PropertyGroup>
+    <Version>0.4.0</Version>
+    <Product>Kinoko Editor - キノコエディタ</Product>
+    <Company>kinoko-editor</Company>
+    <Copyright>Copyright (c) 2026 kinoko-editor</Copyright>
+  </PropertyGroup>
+</Project>

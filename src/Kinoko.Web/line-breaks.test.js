@@ -25,3 +25,18 @@ for (const [original, changes, expected] of [
     assert.equal(source(target.state), expected)
   })
 }
+
+test("改行のない文書に入れる改行は、画面側で指定できる", () => {
+  globalThis.kinokoNewLine = "\n"
+  try {
+    const insert = text => {
+      const state = EditorState.create({ doc: text, extensions: [lineBreaks(text)] })
+      return source(state.update({ changes: { from: 0, insert: "a\n" } }).state)
+    }
+    assert.equal(insert(""), "a\n")
+    // 既存の文書では、元の改行を優先する。
+    assert.equal(insert("b\r\nc"), "a\r\nb\r\nc")
+  } finally {
+    delete globalThis.kinokoNewLine
+  }
+})

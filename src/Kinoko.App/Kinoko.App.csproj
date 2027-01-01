@@ -6,10 +6,6 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>kinoko</AssemblyName>
     <ApplicationIcon>kinoko.ico</ApplicationIcon>
-    <Version>0.4.0</Version>
-    <Product>Kinoko Editor - キノコエディタ</Product>
-    <Company>kinoko-editor</Company>
-    <Copyright>Copyright (c) 2026 kinoko-editor</Copyright>
     <RootNamespace>Kinoko.App</RootNamespace>
     <!-- .NETの部品に付く言語データは日本語だけを同梱する。英語は部品本体に含まれる。 -->
     <SatelliteResourceLanguages>ja</SatelliteResourceLanguages>
@@ -36,12 +32,7 @@
     <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="licenses/WebView2-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <Target Name="BuildSourceEditor" BeforeTargets="PrepareForBuild"
-          Inputs="../Kinoko.Web/task-list.js;../Kinoko.Web/table-start.js;../Kinoko.Web/blocks.js;../Kinoko.Web/blank-lines.js;../Kinoko.Web/line-format.js;../Kinoko.Web/dark-highlight.js;../Kinoko.Web/table-breaks.js;../Kinoko.Web/task-item.js;../Kinoko.Web/list-structure.js;../Kinoko.Web/diagram.js;../Kinoko.Web/code-colors.js;../Kinoko.Web/dom-search.js;../Kinoko.Web/text-changes.js;../Kinoko.Web/position.js;../Kinoko.Web/rich.js;../Kinoko.Web/source.js;../Kinoko.Web/line-breaks.js;../Kinoko.Web/build.mjs;../Kinoko.Web/package-lock.json;../Kinoko.Web/package.json"
-          Outputs="../Kinoko.Web/dist/source.js;../Kinoko.Web/dist/diagram.js;../Kinoko.Web/dist/code-colors.js;../Kinoko.Web/dist/NOTICE.txt">
-    <Exec WorkingDirectory="../Kinoko.Web" Command="npm ci --ignore-scripts --no-fund --no-audit" />
-    <Exec WorkingDirectory="../Kinoko.Web" Command="node build.mjs" />
-  </Target>
+  <Import Project="../Kinoko.Web/Kinoko.Web.targets" />
 
   <!-- 同梱する.NETのライセンス文書を、実際に使った版の部品から取り込む。 -->
   <Target Name="PublishRuntimeLicenses" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">

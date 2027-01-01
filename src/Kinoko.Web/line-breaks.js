@@ -16,7 +16,7 @@ const breaks = StateField.define({
       const first = transaction.startState.doc.lineAt(from).number - 1
       const last = transaction.startState.doc.lineAt(to).number - 1
       for (let i = start; i < first; i++) next.push(previous[i])
-      const separator = previous[first - 1] ?? previous[first] ?? "\r\n"
+      const separator = previous[first - 1] ?? previous[first] ?? globalThis.kinokoNewLine ?? "\r\n"
       for (let i = 1; i < inserted.lines; i++) next.push(separator)
       start = last
     })
