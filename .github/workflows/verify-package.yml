@@ -1,5 +1,5 @@
-# 配布物の確認用。検証ブランチだけで動かし、mainには統合しない。
-name: 配布物の確認
+# 初回起動で本文が出るまでの確認用。検証ブランチだけで動かし、mainには統合しない。
+name: 初回起動の確認
 
 on:
   push:
@@ -7,151 +7,60 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  package:
+  start:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [0.4.0, 0.3.1]
+        try: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ecd4193aff50ad82e0bc8850bc21c59423a0e24d
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.x
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: 配布用ZIPの作成
+      - name: 初回起動
         shell: pwsh
-        run: ./tools/package.ps1
-      - name: ZIPと製品情報の確認
-        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = (Get-Item artifacts/KinokoEditor-0.4.0-win-x64.zip).FullName
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.4.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
+          $v = '${{ matrix.version }}'
+          if ($v -eq '0.4.0') { gh run download 53100496814 -R kinoko-editor/kinoko -n KinokoEditor-0.4.0-release -D package }
+          else { gh release download v0.3.1 -R kinoko-editor/kinoko -p '*.zip' -D package }
+          $zip = "$PWD/package/KinokoEditor-$v-win-x64.zip"
+          "ZIP: $((Get-FileHash $zip).Hash.ToLowerInvariant())"
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
-          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe").VersionInfo
-          $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
-          if ($info.FileVersion -ne '0.4.0.0' -or $info.ProductVersion -cne '0.4.0+ecd4193aff50ad82e0bc8850bc21c59423a0e24d') { throw '版番号が違います。' }
-          if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: KinokoEditor-0.4.0-release
-          path: artifacts/KinokoEditor-0.4.0-win-x64.zip*
-          if-no-files-found: error
-          retention-days: 7
-      - name: 起動とタイトルの確認
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -PassThru
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool r); }'
+          $doc = "$env:RUNNER_TEMP/check/見本.md"
+          Set-Content $doc ("# 見本`n`n" + ("本文の段落です。本文の段落です。本文の段落です。`n`n" * 12)) -Encoding utf8
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $clock = [System.Diagnostics.Stopwatch]::StartNew()
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-$v/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+          $window = $null; $body = $null
           try {
-            $title = ''
-            foreach ($i in 1..30) {
-              Start-Sleep 1
+            while ($clock.Elapsed.TotalSeconds -lt 60 -and $null -eq $body) {
+              Start-Sleep -Milliseconds 250
               $app.Refresh()
-              if ($app.HasExited) { throw "起動直後に終了しました（終了コード $($app.ExitCode)）。" }
-              $title = $app.MainWindowTitle
-              if ($title) { break }
+              if ($app.HasExited) { throw '終了しました。' }
+              if ($app.MainWindowHandle -eq 0) { continue }
+              if ($null -eq $window) { $window = $clock.Elapsed.TotalSeconds; [Win]::MoveWindow($app.MainWindowHandle, 0, 0, $b.Width, $b.Height - 48, $true) | Out-Null }
+              $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+              [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $dark = 0
+              foreach ($y in 180..600) { for ($x = 40; $x -lt 400; $x += 3) { if ($i.GetPixel($x, $y).GetBrightness() -lt 0.4) { $dark++ } } }
+              if ($dark -gt 300 -and $i.GetPixel(900, 500).GetBrightness() -gt 0.95) { $body = $clock.Elapsed.TotalSeconds }
+              $last = $i
             }
-            "タイトル: $title"
-            if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
+            New-Item -ItemType Directory screens -Force | Out-Null
+            $last.Save("$PWD/screens/last.png")
+            "結果 $v #${{ matrix.try }}: ウィンドウ=$([Math]::Round($window, 1))秒 本文=$(if ($body) { [Math]::Round($body, 1) } else { '60秒以内に出ない' })秒"
           }
           finally { if (-not $app.HasExited) { $app.Kill() } }
-
-  screen:
-    needs: package
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: KinokoEditor-0.4.0-release
-          path: package
-      - name: 設定の変更と保存
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
-          $zip = "$PWD/package/KinokoEditor-0.4.0-win-x64.zip"
-          if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
-          Expand-Archive $zip "$env:RUNNER_TEMP/check"
-          New-Item -ItemType Directory screens -Force | Out-Null
-          $doc = "$env:RUNNER_TEMP/check/見本.md"
-          Set-Content $doc "# 見本`n`n長い文章を折り返して、Markdown editorの右端がそろうかを確かめます。長い文章を折り返して、Markdown editorの右端がそろうかを確かめます。長い文章を折り返して、Markdown editorの右端がそろうかを確かめます。`n`n次の段落`n`n`n`n空行の後`n" -Encoding utf8
-          $before = (Get-FileHash $doc).Hash
-          $A = [System.Windows.Automation.AutomationElement]
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
-            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            $i.Save("$PWD/screens/$name.png")
-          }
-          function Find($root, $type, $name) {
-            $c = [System.Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)
-            foreach ($n in 1..20) {
-              foreach ($e in $root.FindAll('Descendants', $c)) { if ($e.Current.Name -like $name) { return $e } }
-              Start-Sleep -Milliseconds 500
-            }
-            throw "見つかりません: $type $name"
-          }
-          function Press($e) { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-          function Value($e) { $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) }
-          function Open {
-            $script:app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
-            Start-Sleep 10
-            $app.Refresh()
-            $script:root = $A::FromHandle($app.MainWindowHandle)
-            $root.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Maximized')
-            Start-Sleep 2
-          }
-          function Dialog {
-            (Find $root MenuItem '設定(*').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-            Start-Sleep 1
-            Press (Find $root MenuItem '行間と間隔*')
-            Start-Sleep 1
-          }
-          function Saved { Get-ChildItem $env:LOCALAPPDATA -Filter settings.json -Recurse -ErrorAction SilentlyContinue | Where-Object FullName -match 'Sumi|Kinoko' | ForEach-Object { "保存: $($_.FullName.Replace($env:LOCALAPPDATA, '')) $(Get-Content $_ -Raw)" } }
-          try {
-            Open
-            Shot 1-initial
-            Dialog
-            (Value (Find $root Edit '行間')).SetValue('2.5')
-            (Value (Find $root Edit '段落の間隔')).SetValue('2')
-            (Find $root RadioButton '左揃え').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-            Start-Sleep 1
-            Shot 2-wide
-            (Value (Find $root Edit '行間')).SetValue('9')
-            Start-Sleep 1
-            Shot 3-invalid
-            (Value (Find $root Edit '行間')).SetValue('1')
-            Press (Find $root Button '行間を広くする')
-            "ボタンの後の行間: $((Value (Find $root Edit '行間')).Current.Value)"
-            Press (Find $root Button '閉じる')
-            Start-Sleep 1
-            Shot 4-closed
-            Saved
-            $app.CloseMainWindow() | Out-Null
-            if (-not $app.WaitForExit(10000)) { throw '終了しません。' }
-            Open
-            Shot 5-restarted
-            Dialog
-            "再起動後: 行間=$((Value (Find $root Edit '行間')).Current.Value) 間隔=$((Value (Find $root Edit '段落の間隔')).Current.Value) 左揃え=$((Find $root RadioButton '左揃え').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected)"
-            Press (Find $root Button '初期値に戻す')
-            "初期値: 行間=$((Value (Find $root Edit '行間')).Current.Value) 間隔=$((Value (Find $root Edit '段落の間隔')).Current.Value) 両端揃え=$((Find $root RadioButton '両端揃え').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected)"
-            Press (Find $root Button '閉じる')
-            Start-Sleep 1
-            Saved
-            "文書は不変: $((Get-FileHash $doc).Hash -eq $before)"
-          }
-          finally { if ($app -and -not $app.HasExited) { $app.Kill() } }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screens
+          name: start-${{ matrix.version }}-${{ matrix.try }}
           path: screens
           retention-days: 2
