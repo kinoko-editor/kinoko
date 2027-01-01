@@ -1,5 +1,5 @@
-# 配布物の画面の確認用。検証ブランチだけで動かし、mainには統合しない。
-name: 配布物の画面の確認
+# 配布物の確認用。検証ブランチだけで動かし、mainには統合しない。
+name: 配布物の確認
 
 on:
   push:
@@ -7,26 +7,78 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ecd4193aff50ad82e0bc8850bc21c59423a0e24d
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 配布用ZIPの作成
+        shell: pwsh
+        run: ./tools/package.ps1
+      - name: ZIPと製品情報の確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Get-Item artifacts/KinokoEditor-0.4.0-win-x64.zip).FullName
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.4.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/check"
+          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe").VersionInfo
+          $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
+          if ($info.FileVersion -ne '0.4.0.0' -or $info.ProductVersion -cne '0.4.0+ecd4193aff50ad82e0bc8850bc21c59423a0e24d') { throw '版番号が違います。' }
+          if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KinokoEditor-0.4.0-release
+          path: artifacts/KinokoEditor-0.4.0-win-x64.zip*
+          if-no-files-found: error
+          retention-days: 7
+      - name: 起動とタイトルの確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -PassThru
+          try {
+            $title = ''
+            foreach ($i in 1..30) {
+              Start-Sleep 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "起動直後に終了しました（終了コード $($app.ExitCode)）。" }
+              $title = $app.MainWindowTitle
+              if ($title) { break }
+            }
+            "タイトル: $title"
+            if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
+
   screen:
+    needs: package
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: KinokoEditor-verify-e62c728
-          run-id: 53099054146
-          github-token: ${{ github.token }}
+          name: KinokoEditor-0.4.0-release
           path: package
       - name: 設定の変更と保存
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
-          $zip = "$PWD/package/KinokoEditor-0.3.1-win-x64.zip"
-          if ((Get-FileHash $zip).Hash -ne 'c87960c4a7840d9fa23bc46ba140559e1efb200e0d0fa8c9bc8812c4436ef36c') { throw 'ZIPが違います。' }
+          $zip = "$PWD/package/KinokoEditor-0.4.0-win-x64.zip"
+          if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
           New-Item -ItemType Directory screens -Force | Out-Null
           $doc = "$env:RUNNER_TEMP/check/見本.md"
@@ -50,7 +102,7 @@ jobs:
           function Press($e) { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
           function Value($e) { $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) }
           function Open {
-            $script:app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.3.1/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+            $script:app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
             Start-Sleep 10
             $app.Refresh()
             $script:root = $A::FromHandle($app.MainWindowHandle)
