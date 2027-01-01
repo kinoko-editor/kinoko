@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         foreach (var arrow in new[] { PreviousTabs, FollowingTabs })
             arrow.AddHandler(PointerReleasedEvent, ListTabs, RoutingStrategies.Tunnel);
         Closing += OnClosing;
+        InitializeRequests();
         UpdateControls();
     }
 
@@ -109,6 +110,7 @@ public partial class MainWindow : Window
         await MessageDialog.ShowAsync(this, "バージョン情報", "Kinoko Editor - キノコエディタ",
             $"バージョン {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}\n\nCopyright (c) 2026 kinoko-editor\nMIT Licenseで公開しています。",
             ["閉じる"]);
+        ScheduleRequestedFiles();
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -166,6 +168,7 @@ public partial class MainWindow : Window
     private void OnCompositionChanged(bool isComposing)
     {
         if (isComposing) return;
+        ScheduleRequestedFiles();
         var pending = _pendingMode;
         SetPendingMode(null);
         if (pending is not { } request) return;
@@ -238,6 +241,7 @@ public partial class MainWindow : Window
             if (revision != _revision) return;
             Viewer.IsVisible = Editor.IsVisible = false;
             await MessageDialog.ShowAsync(this, "表示エラー", $"{tab.Mode}の画面を表示できませんでした", ex.Message, ["閉じる"]);
+            ScheduleRequestedFiles();
         }
     }
 

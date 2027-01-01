@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Kinoko.Core;
 
 namespace Kinoko.Mac;
 
@@ -22,6 +23,8 @@ public partial class App : Application
         {
             var window = _window = new MainWindow();
             desktop.MainWindow = window;
+            window.LoadData(DataFolder.Current);
+            window.ReceiveFiles((desktop.Args ?? []).Select(OpenRequest.GetFullPath));
             // Dockからの終了、ログアウト、再起動。確認が要る場合だけ止め、ほかのアプリの終了を妨げない。
             desktop.ShutdownRequested += async (_, e) =>
             {
@@ -32,8 +35,9 @@ public partial class App : Application
             if (this.TryGetFeature<IActivatableLifetime>() is { } activation)
                 activation.Activated += (_, e) =>
                 {
+                    if (e is FileActivatedEventArgs opened) window.ReceiveFiles(MainWindow.GetPaths(opened.Files));
                     // ウインドウを閉じた後に、Dockのアイコンを押した場合。
-                    if (e.Kind == ActivationKind.Reopen) window.Reopen();
+                    else if (e.Kind == ActivationKind.Reopen) window.Reopen();
                 };
             MainMenu.AttachTo(window);
         }

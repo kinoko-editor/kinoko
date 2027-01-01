@@ -23,6 +23,7 @@ internal static class MainMenu
     {
         var create = Item("新規作成", new(Key.N, KeyModifiers.Meta), window.CreateTab);
         var open = Item("開く…", new(Key.O, KeyModifiers.Meta), window.OpenAsync);
+        var recent = Item("最近開いたファイル…", null, window.OpenRecentAsync);
         var close = Item("閉じる", new(Key.W, KeyModifiers.Meta), window.CloseTabOrWindowAsync);
         var save = Item("保存", new(Key.S, KeyModifiers.Meta), window.SaveAsync);
         var saveAs = Item("名前を付けて保存…", new(Key.S, KeyModifiers.Meta | KeyModifiers.Shift), window.SaveAsAsync);
@@ -40,11 +41,14 @@ internal static class MainMenu
         })];
         var nextTab = Item("次のタブ", new(Key.Tab, KeyModifiers.Control), window.SelectNextTab);
 
+        var theme = Item("配色切替", null, window.ToggleTheme);
+
         NativeMenu.SetMenu(window,
         [
-            Group("ファイル", create, open, new NativeMenuItemSeparator(), close, save, saveAs),
+            Group("ファイル", create, open, recent, new NativeMenuItemSeparator(), close, save, saveAs),
             Group("編集", undo, redo, new NativeMenuItemSeparator(), cut, copy, paste, selectAll),
-            Group("表示", [.. modes, new NativeMenuItemSeparator(), nextTab])
+            Group("表示", [.. modes, new NativeMenuItemSeparator(), nextTab]),
+            Group("設定", theme)
         ]);
 
         // 閲覧中は変更につながる操作を選べないようにする。
@@ -52,7 +56,7 @@ internal static class MainMenu
         {
             var mode = window.SelectedTab?.Mode;
             bool busy = window.IsBusy;
-            create.IsEnabled = open.IsEnabled = close.IsEnabled = !busy;
+            create.IsEnabled = open.IsEnabled = recent.IsEnabled = close.IsEnabled = theme.IsEnabled = !busy;
             undo.IsEnabled = redo.IsEnabled = cut.IsEnabled = paste.IsEnabled = !busy && mode is not (null or "閲覧");
             save.IsEnabled = saveAs.IsEnabled = copy.IsEnabled = selectAll.IsEnabled = !busy && mode is not null;
             foreach (var item in modes)

@@ -25,11 +25,7 @@ public partial class MainWindow : IDocumentPrompts
 
     public Task OpenFilesAsync(IEnumerable<string> paths) => RunFileOperationAsync(async () =>
     {
-        foreach (var path in paths)
-        {
-            string? target = path;
-            while (target is not null && !await OpenPathAsync(target)) target = await PickFileAsync();
-        }
+        foreach (var path in paths) await OpenOrChooseAsync(path);
     });
 
     public Task SaveAsync() => SaveSelectedAsync(_workflow.SaveAsync);
@@ -85,6 +81,7 @@ public partial class MainWindow : IDocumentPrompts
         {
             IsBusy = false;
             StateChanged?.Invoke();
+            ScheduleRequestedFiles();
         }
     }
 
@@ -92,9 +89,17 @@ public partial class MainWindow : IDocumentPrompts
     {
         if (SelectedTab is not { } tab) return;
         var path = tab.FilePath;
+        if (!await save(tab.Document) || tab.FilePath == path) return;
+        UpdateRecent(recent => recent.Add(tab.FilePath!));
         // 保存先が変わると、相対参照の画像を表示できる範囲も変わる。
-        if (await save(tab.Document) && tab.FilePath != path && SelectedTab == tab) _ = RefreshAsync();
+        if (SelectedTab == tab) _ = RefreshAsync();
     });
+
+    private async Task OpenOrChooseAsync(string path)
+    {
+        string? target = path;
+        while (target is not null && !await OpenPathAsync(target)) target = await PickFileAsync();
+    }
 
     /// <returns>別のファイルを選び直す場合だけfalse。</returns>
     private async Task<bool> OpenPathAsync(string path)
@@ -106,6 +111,7 @@ public partial class MainWindow : IDocumentPrompts
             {
                 Tabs.SelectedItem = opened;
                 Tabs.ScrollIntoView(opened);
+                UpdateRecent(recent => recent.Add(path));
                 return true;
             }
             if (Path.GetExtension(path).ToLowerInvariant() is not (".md" or ".markdown"))
@@ -114,6 +120,7 @@ public partial class MainWindow : IDocumentPrompts
             var document = new Document(Path.GetFileName(path));
             document.Load(path, content);
             AddTab(new DocumentTab(document) { Mode = "閲覧" });
+            UpdateRecent(recent => recent.Add(path));
             return true;
         }
         catch (Exception ex) when (DocumentWorkflow.IsFileError(ex))

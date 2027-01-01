@@ -6,9 +6,18 @@ namespace Kinoko.Mac;
 internal static unsafe partial class NativeApp
 {
     private const string Library = "/usr/lib/libobjc.dylib";
+    private const string CoreVideo = "/System/Library/Frameworks/CoreVideo.framework/CoreVideo";
+    private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+    private const nuint CopyOperation = 1;
 
     // Web画面が元から持つ、ショートカットの処理。
     private static delegate* unmanaged<nint, nint, nint, byte> _handleShortcut;
+
+    // Web画面が元から持つ、ドラッグの処理。セレクターで引く。
+    private static readonly Dictionary<nint, nint> _handleDrag = [];
+
+    /// <summary>Web画面の上にファイルを落としたときに、そのパスを知らせる。</summary>
+    public static event Action<IReadOnlyList<string>>? FilesDropped;
 
     public static void Hide() => Send("hide:");
     public static void HideOthers() => Send("hideOtherApplications:");
@@ -43,6 +52,91 @@ internal static unsafe partial class NativeApp
         return menu != 0 && IsTrue(menu, selector, keyEvent) ? (byte)1 : _handleShortcut(webView, selector, keyEvent);
     }
 
+    /// <summary>
+    /// 点灯している画面が現れるまで待つ。Avaloniaは、画面がすべて消えている間に起動すると、表示の更新を準備できずに異常終了するため。
+    /// </summary>
+    public static void WaitForDisplay()
+    {
+        var mode = CreateText(0, "kCFRunLoopDefaultMode", Utf8Encoding);
+        try
+        {
+            nint link;
+            // 画面の状態の変化を受け取れるよう、待つ間もmacOSの通知を処理する。
+            while (CreateDisplayLink(out link) != 0)
+                if (RunLoop(mode, 0.5, false) == RunLoopFinished) Thread.Sleep(500);
+            ReleaseDisplayLink(link);
+        }
+        finally
+        {
+            ReleaseText(mode);
+        }
+    }
+
+    /// <summary>
+    /// Web画面の上に落としたファイルを、アプリで開けるようにする。文字などのドラッグは、元の処理に任せる。
+    /// Web画面がドラッグを先に受け取り、Avaloniaまで届かないため。
+    /// </summary>
+    public static void ReceiveFileDrops(nint webView)
+    {
+        if (_handleDrag.Count > 0) return;
+        var type = GetObjectClass(webView);
+        void Replace(string name, nint implementation, string types)
+        {
+            var selector = GetSelector(name);
+            _handleDrag[selector] = GetImplementation(type, selector);
+            ReplaceMethod(type, selector, implementation, types);
+        }
+        var move = (nint)(delegate* unmanaged<nint, nint, nint, nuint>)&HandleDragMove;
+        var drop = (nint)(delegate* unmanaged<nint, nint, nint, byte>)&HandleDrop;
+        Replace("draggingEntered:", move, "Q@:@");
+        Replace("draggingUpdated:", move, "Q@:@");
+        Replace("prepareForDragOperation:", drop, "B@:@");
+        Replace("performDragOperation:", drop, "B@:@");
+        Replace("concludeDragOperation:", (nint)(delegate* unmanaged<nint, nint, nint, void>)&HandleDragEnd, "v@:@");
+    }
+
+    [UnmanagedCallersOnly]
+    private static nuint HandleDragMove(nint webView, nint selector, nint drag) => HasFiles(drag)
+        ? CopyOperation : ((delegate* unmanaged<nint, nint, nint, nuint>)_handleDrag[selector])(webView, selector, drag);
+
+    [UnmanagedCallersOnly]
+    private static byte HandleDrop(nint webView, nint selector, nint drag)
+    {
+        if (!HasFiles(drag)) return ((delegate* unmanaged<nint, nint, nint, byte>)_handleDrag[selector])(webView, selector, drag);
+        if (selector == GetSelector("performDragOperation:")) FilesDropped?.Invoke(GetFiles(drag));
+        return 1;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void HandleDragEnd(nint webView, nint selector, nint drag)
+    {
+        if (!HasFiles(drag)) ((delegate* unmanaged<nint, nint, nint, void>)_handleDrag[selector])(webView, selector, drag);
+    }
+
+    private static bool HasFiles(nint drag) =>
+        IsTrue(SendMessage(GetPasteboard(drag), GetSelector("types")), GetSelector("containsObject:"), CreateString("public.file-url"));
+
+    private static List<string> GetFiles(nint drag)
+    {
+        var items = SendMessage(GetPasteboard(drag), GetSelector("pasteboardItems"));
+        int count = (int)SendMessage(items, GetSelector("count"));
+        var files = new List<string>();
+        for (int i = 0; i < count; i++)
+        {
+            var address = SendMessage(SendMessage(items, GetSelector("objectAtIndex:"), i), GetSelector("stringForType:"), CreateString("public.file-url"));
+            if (address == 0) continue;
+            // Finderは、場所の代わりに番号で表したURLを渡すことがある。
+            var url = SendMessage(SendMessage(GetClass("NSURL"), GetSelector("URLWithString:"), address), GetSelector("filePathURL"));
+            var path = SendMessage(SendMessage(url, GetSelector("path")), GetSelector("UTF8String"));
+            if (Marshal.PtrToStringUTF8(path) is { } file) files.Add(file);
+        }
+        return files;
+    }
+
+    private static nint GetPasteboard(nint drag) => SendMessage(drag, GetSelector("draggingPasteboard"));
+
+    private static nint CreateString(string value) => SendMessage(GetClass("NSString"), GetSelector("stringWithUTF8String:"), value);
+
     private static void Send(string action) =>
         SendMessage(SendMessage(GetClass("NSApplication"), GetSelector("sharedApplication")), GetSelector(action), 0);
 
@@ -74,4 +168,25 @@ internal static unsafe partial class NativeApp
 
     [LibraryImport(Library, EntryPoint = "objc_msgSend")]
     private static partial nint SendMessage(nint target, nint selector, nint sender);
+
+    [LibraryImport(Library, EntryPoint = "objc_msgSend", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint SendMessage(nint target, nint selector, string text);
+
+    [LibraryImport(CoreVideo, EntryPoint = "CVDisplayLinkCreateWithActiveCGDisplays")]
+    private static partial int CreateDisplayLink(out nint link);
+
+    [LibraryImport(CoreVideo, EntryPoint = "CVDisplayLinkRelease")]
+    private static partial void ReleaseDisplayLink(nint link);
+
+    private const uint Utf8Encoding = 0x08000100;
+    private const int RunLoopFinished = 1;
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFStringCreateWithCString", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint CreateText(nint allocator, string text, uint encoding);
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFRelease")]
+    private static partial void ReleaseText(nint text);
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFRunLoopRunInMode")]
+    private static partial int RunLoop(nint mode, double seconds, [MarshalAs(UnmanagedType.I1)] bool returnAfterSourceHandled);
 }
