@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ad3d1531543e058a689fdcfe6a7bbba00b896261
+          ref: e62c728889e9c50daa554da613266f3a98e31f62
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -36,11 +36,11 @@ jobs:
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
           $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.3.1/kinoko.exe").VersionInfo
           $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
-          if ($info.FileVersion -ne '0.3.1.0' -or $info.ProductVersion -cne '0.3.1+ad3d1531543e058a689fdcfe6a7bbba00b896261') { throw '版番号が違います。' }
+          if ($info.FileVersion -ne '0.3.1.0' -or $info.ProductVersion -cne '0.3.1+e62c728889e9c50daa554da613266f3a98e31f62') { throw '版番号が違います。' }
           if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
       - uses: actions/upload-artifact@v7
         with:
-          name: KinokoEditor-0.3.1-release
+          name: KinokoEditor-verify-e62c728
           path: artifacts/KinokoEditor-0.3.1-win-x64.zip*
           if-no-files-found: error
           retention-days: 7
@@ -62,3 +62,53 @@ jobs:
             if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
           }
           finally { if (-not $app.HasExited) { $app.Kill() } }
+      - name: 設定画面の表示
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+          $doc = "$env:RUNNER_TEMP/check/見本.md"
+          Set-Content $doc "# 見本`n`n長い文章を折り返して、Markdown editorの右端がそろうかを確かめます。長い文章を折り返して、Markdown editorの右端がそろうかを確かめます。長い文章を折り返して、Markdown editorの右端がそろうかを確かめます。`n`n次の段落`n`n`n`n空行の後`n" -Encoding utf8
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.3.1/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+          New-Item -ItemType Directory screens -Force | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$PWD/screens/$name.png")
+          }
+          function Find($root, $name) {
+            foreach ($n in 1..20) {
+              foreach ($e in $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name -like $name) { return $e } }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "見つかりません: $name"
+          }
+          try {
+            Start-Sleep 12
+            $app.Refresh()
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+            Shot 1
+            (Find $root '設定(*').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+            Start-Sleep 1
+            Shot 2
+            (Find $root '行間と間隔*').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep 2
+            Shot 3
+            $line = Find $root '行間'
+            $line.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('2.5')
+            Start-Sleep 2
+            Shot 4
+            (Find $root '閉じる').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep 1
+            Get-Content "$env:LOCALAPPDATA/SumiEditor/settings.json" -ErrorAction SilentlyContinue
+            Get-Content "$env:LOCALAPPDATA/Sumi/settings.json" -ErrorAction SilentlyContinue
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens
+          path: screens
+          retention-days: 2
