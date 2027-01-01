@@ -7,18 +7,76 @@ public enum ConflictChoice { Cancel, SaveAs, Reload }
 public enum SaveFailureChoice { Back, Retry, SaveAs }
 public enum UnencodableChoice { Cancel, Locate, SaveAsUtf8 }
 
-/// <summary>保存・終了の途中で利用者に判断を求める画面。</summary>
+/// <summary>
+/// 読込・保存・終了の途中で利用者に判断を求める画面。画面ごとの実装は、選択肢の表示、ファイルと文字コードの選択、移動だけとし、
+/// 確認の文言はWindows版とMac版で共有する。
+/// </summary>
 public interface IDocumentPrompts
 {
-    string? ChooseSavePath(Document document, DocumentEncoding encoding, string? excludedPath);
-    DocumentEncoding? ChooseEncoding(string path, byte[] bytes);
-    UnsavedChoice ConfirmUnsaved(Document document, int number, int total);
-    ConflictChoice ResolveConflict(Document document);
-    bool ConfirmReload(Document document);
-    SaveFailureChoice ReportSaveFailure(Document document, string message, bool canRetry);
-    UnencodableChoice ReportUnencodable(Document document, UnencodableTextException error);
+    /// <returns>選択した位置。閉じた場合は、取り消しを表す最後の選択肢を返す。</returns>
+    Task<int> ChooseAsync(string title, string heading, string body, string[] choices, int defaultIndex = 0);
+    Task<string?> ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath);
+    Task<DocumentEncoding?> ChooseEncodingAsync(string path, byte[] bytes);
     void Locate(Document document, int line, int column);
-    void ReportReloadFailure(Document document, string message);
+
+    /// <summary>確認の対象を、背面の画面でも分かるように示す。</summary>
+    void Reveal(Document document) { }
+
+    async Task<UnsavedChoice> ConfirmUnsavedAsync(Document document, int number, int total)
+    {
+        Reveal(document);
+        return await ChooseAsync(total > 1 ? $"未保存の変更（{number} / {total}）" : "未保存の変更",
+            $"「{document.Name}」の変更を保存しますか？",
+            $"{document.Path ?? "まだ保存していない新規文書です。"}\n\n保存しない場合、変更した内容は失われます。",
+            ["保存", "破棄", "キャンセル"]) switch
+        {
+            0 => UnsavedChoice.Save,
+            1 => UnsavedChoice.Discard,
+            _ => UnsavedChoice.Cancel
+        };
+    }
+
+    async Task<ConflictChoice> ResolveConflictAsync(Document document) =>
+        await ChooseAsync("保存の競合", "別のアプリで更新されています",
+            $"{document.Path}\n\n現在の内容とディスク上の内容が異なるため、上書きを停止しました。",
+            ["別名保存", "再読み込み", "キャンセル"]) switch
+        {
+            0 => ConflictChoice.SaveAs,
+            1 => ConflictChoice.Reload,
+            _ => ConflictChoice.Cancel
+        };
+
+    async Task<bool> ConfirmReloadAsync(Document document) =>
+        await ChooseAsync("再読み込みの確認", "未保存の変更を破棄しますか？",
+            $"{document.Name}\n\n再読み込みすると、現在の編集内容は失われます。",
+            ["破棄して再読み込み", "キャンセル"], defaultIndex: 1) == 0;
+
+    async Task<SaveFailureChoice> ReportSaveFailureAsync(Document document, string message, bool canRetry)
+    {
+        string[] choices = canRetry ? ["別名で保存", "再試行", "編集に戻る"] : ["別名で保存", "編集に戻る"];
+        int choice = await ChooseAsync("保存エラー", "文書を保存できませんでした",
+            $"{document.Name}\n\n{message}\n\n元のファイルと編集中の内容は残っています。", choices);
+        return choice == 0 ? SaveFailureChoice.SaveAs
+            : canRetry && choice == 1 ? SaveFailureChoice.Retry : SaveFailureChoice.Back;
+    }
+
+    async Task<UnencodableChoice> ReportUnencodableAsync(Document document, UnencodableTextException error) =>
+        await ChooseAsync("保存できない文字", "一部の文字を保存できません",
+            $"{document.Name}　{error.Line}行 {error.Column}列\n\n{error.Message}",
+            ["該当箇所へ", "UTF-8で別名保存", "キャンセル"]) switch
+        {
+            0 => UnencodableChoice.Locate,
+            1 => UnencodableChoice.SaveAsUtf8,
+            _ => UnencodableChoice.Cancel
+        };
+
+    Task ReportReloadFailureAsync(Document document, string message) =>
+        ChooseAsync("読込エラー", "再読み込みできませんでした",
+            $"{document.Path}\n\n{message}\n\n編集中の内容は残っています。", ["編集に戻る"]);
+
+    /// <returns>別のファイルを選び直す場合だけtrue。</returns>
+    async Task<bool> ReportOpenFailureAsync(string path, string message) =>
+        await ChooseAsync("読込エラー", "文書を開けません", $"{path}\n\n{message}", ["別のファイルを選ぶ", "戻る"]) == 0;
 }
 
 public sealed class DocumentWorkflow(IDocumentPrompts prompts)
@@ -42,13 +100,17 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
     };
 
     public static bool IsSamePath(string? left, string? right) => left is not null && right is not null &&
-        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        string.Equals(Unify(left), Unify(right), StringComparison.OrdinalIgnoreCase);
+
+    // macOSは、濁点を分けて表した名前と、1文字で表した名前を同じファイルとして扱う。
+    private static string Unify(string path) =>
+        OperatingSystem.IsMacOS() ? Path.GetFullPath(path).Normalize() : Path.GetFullPath(path);
 
     /// <summary>文書を読み込む。文字コードの選択を取り消した場合はnullを返す。</summary>
     public async Task<DocumentContent?> ReadAsync(string path)
     {
         var bytes = await File.ReadAllBytesAsync(path);
-        var encoding = DocumentFile.Detect(bytes) ?? prompts.ChooseEncoding(path, bytes);
+        var encoding = DocumentFile.Detect(bytes) ?? await prompts.ChooseEncodingAsync(path, bytes);
         if (encoding is not { } selected) return null;
         return DocumentFile.Decode(bytes, selected)
             ?? throw new IOException("選択した文字コードでは文書を正しく読み込めません。");
@@ -64,7 +126,7 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
             {
                 if (!document.IsLossless && document.IsDirty)
                 {
-                    return prompts.ReportSaveFailure(document,
+                    return await prompts.ReportSaveFailureAsync(document,
                         "元のファイルのまま維持できない文字が含まれるため、上書きを停止しました。別名で保存するとUTF-8になります。", false)
                         == SaveFailureChoice.SaveAs && await SaveAsAsync(document, DocumentEncoding.Utf8, path);
                 }
@@ -89,7 +151,7 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
             }
             catch (Exception error) when (IsFileError(error))
             {
-                var choice = prompts.ReportSaveFailure(document, Describe(error), true);
+                var choice = await prompts.ReportSaveFailureAsync(document, Describe(error), true);
                 if (choice == SaveFailureChoice.Retry) continue;
                 return choice == SaveFailureChoice.SaveAs && await SaveAsAsync(document);
             }
@@ -103,7 +165,7 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
         string? path = null;
         while (true)
         {
-            path ??= prompts.ChooseSavePath(document, target, excludedPath);
+            path ??= await prompts.ChooseSavePathAsync(document, target, excludedPath);
             if (path is null) return false;
             if (IsSamePath(path, excludedPath))
             {
@@ -125,7 +187,7 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
             }
             catch (Exception error) when (IsFileError(error))
             {
-                switch (prompts.ReportSaveFailure(document, Describe(error), true))
+                switch (await prompts.ReportSaveFailureAsync(document, Describe(error), true))
                 {
                     case SaveFailureChoice.Back: return false;
                     case SaveFailureChoice.SaveAs: path = null; break;
@@ -148,7 +210,7 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
             for (int i = 0; i < pending.Count; i++)
             {
                 var document = pending[i];
-                switch (prompts.ConfirmUnsaved(document, i + 1, pending.Count))
+                switch (await prompts.ConfirmUnsavedAsync(document, i + 1, pending.Count))
                 {
                     case UnsavedChoice.Discard: discarded[document] = document.Text; break;
                     case UnsavedChoice.Save when await SaveAsync(document): break;
@@ -163,12 +225,12 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
     {
         while (true)
         {
-            switch (prompts.ResolveConflict(document))
+            switch (await prompts.ResolveConflictAsync(document))
             {
                 case ConflictChoice.SaveAs:
                     return await SaveAsAsync(document, document.IsLossless ? null : DocumentEncoding.Utf8, path);
                 case ConflictChoice.Reload:
-                    if (document.IsDirty && !prompts.ConfirmReload(document)) continue;
+                    if (document.IsDirty && !await prompts.ConfirmReloadAsync(document)) continue;
                     var confirmed = document.Text;
                     try
                     {
@@ -179,7 +241,7 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
                     }
                     catch (Exception error) when (IsFileError(error))
                     {
-                        prompts.ReportReloadFailure(document, Describe(error));
+                        await prompts.ReportReloadFailureAsync(document, Describe(error));
                     }
                     return false;
                 default:
@@ -190,7 +252,7 @@ public sealed class DocumentWorkflow(IDocumentPrompts prompts)
 
     private async Task<bool> ResolveUnencodableAsync(Document document, UnencodableTextException error)
     {
-        switch (prompts.ReportUnencodable(document, error))
+        switch (await prompts.ReportUnencodableAsync(document, error))
         {
             case UnencodableChoice.Locate:
                 prompts.Locate(document, error.Line, error.Column);

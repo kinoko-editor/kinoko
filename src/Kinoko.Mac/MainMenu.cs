@@ -7,7 +7,7 @@ namespace Kinoko.Mac;
 /// <summary>画面上端のメニューバー。項目は画面設計書の順に並べる。</summary>
 internal static class MainMenu
 {
-    public static void AttachTo(Application application, Action showVersion, Action quit) =>
+    public static void AttachTo(Application application, Func<Task> showVersion, Func<Task> quit) =>
         NativeMenu.SetMenu(application,
         [
             Item("バージョン情報", null, showVersion),
@@ -21,6 +21,11 @@ internal static class MainMenu
 
     public static void AttachTo(MainWindow window)
     {
+        var create = Item("新規作成", new(Key.N, KeyModifiers.Meta), window.CreateTab);
+        var open = Item("開く…", new(Key.O, KeyModifiers.Meta), window.OpenAsync);
+        var close = Item("閉じる", new(Key.W, KeyModifiers.Meta), window.CloseTabOrWindowAsync);
+        var save = Item("保存", new(Key.S, KeyModifiers.Meta), window.SaveAsync);
+        var saveAs = Item("名前を付けて保存…", new(Key.S, KeyModifiers.Meta | KeyModifiers.Shift), window.SaveAsAsync);
         var undo = Item("元に戻す", new(Key.Z, KeyModifiers.Meta), () => window.Execute("undo"));
         var redo = Item("やり直す", new(Key.Z, KeyModifiers.Meta | KeyModifiers.Shift), () => window.Execute("redo"));
         var copy = Item("コピー", new(Key.C, KeyModifiers.Meta), () => window.UseClipboard(commands => commands.Copy()));
@@ -37,10 +42,7 @@ internal static class MainMenu
 
         NativeMenu.SetMenu(window,
         [
-            Group("ファイル",
-                Item("新規作成", new(Key.N, KeyModifiers.Meta), window.CreateTab),
-                new NativeMenuItemSeparator(),
-                Item("閉じる", new(Key.W, KeyModifiers.Meta), () => _ = window.CloseTabOrWindowAsync())),
+            Group("ファイル", create, open, new NativeMenuItemSeparator(), close, save, saveAs),
             Group("編集", undo, redo, new NativeMenuItemSeparator(), cut, copy, paste, selectAll),
             Group("表示", [.. modes, new NativeMenuItemSeparator(), nextTab])
         ]);
@@ -49,14 +51,16 @@ internal static class MainMenu
         void Update()
         {
             var mode = window.SelectedTab?.Mode;
-            undo.IsEnabled = redo.IsEnabled = cut.IsEnabled = paste.IsEnabled = mode is not (null or "閲覧");
-            copy.IsEnabled = selectAll.IsEnabled = mode is not null;
+            bool busy = window.IsBusy;
+            create.IsEnabled = open.IsEnabled = close.IsEnabled = !busy;
+            undo.IsEnabled = redo.IsEnabled = cut.IsEnabled = paste.IsEnabled = !busy && mode is not (null or "閲覧");
+            save.IsEnabled = saveAs.IsEnabled = copy.IsEnabled = selectAll.IsEnabled = !busy && mode is not null;
             foreach (var item in modes)
             {
-                item.IsEnabled = mode is not null;
+                item.IsEnabled = !busy && mode is not null;
                 item.IsChecked = item.Header == mode;
             }
-            nextTab.IsEnabled = window.TabCount > 1;
+            nextTab.IsEnabled = !busy && window.TabCount > 1;
         }
         window.StateChanged += Update;
         Update();
@@ -73,6 +77,14 @@ internal static class MainMenu
     {
         var item = new NativeMenuItem(header) { Gesture = gesture };
         item.Click += (_, _) => action();
+        return item;
+    }
+
+    // 想定していない失敗を見過ごさないよう、処理の終わりまで待つ。
+    private static NativeMenuItem Item(string header, KeyGesture? gesture, Func<Task> action)
+    {
+        var item = new NativeMenuItem(header) { Gesture = gesture };
+        item.Click += async (_, _) => await action();
         return item;
     }
 }

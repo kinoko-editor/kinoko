@@ -17,7 +17,6 @@ public partial class MainWindow : Window
     private readonly DocumentSpacing _spacing = DocumentSpacing.Default;
     private (DocumentTab Tab, string Mode)? _pendingMode;
     private bool _isUpdating;
-    private bool _isClosing;
     private int _revision;
     private int _collection;
 
@@ -28,6 +27,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _workflow = new DocumentWorkflow(this);
         DataContext = _model;
         Editor.Edited += (id, source) => _model.Tabs.FirstOrDefault(tab => tab.Id == id)?.Document.Update(source);
         Editor.CompositionChanged += OnCompositionChanged;
@@ -51,6 +51,13 @@ public partial class MainWindow : Window
 
     public void AddTab(DocumentTab tab)
     {
+        tab.Document.Reloaded += () =>
+        {
+            // 識別子を替え、再読込前の画面から遅れて届く変更と古い履歴を引き継がない。
+            _ = Editor.CloseAsync(tab);
+            tab.RenewId();
+            if (SelectedTab == tab) _ = RefreshAsync();
+        };
         _model.Tabs.Add(tab);
         Tabs.SelectedItem = tab;
         Tabs.ScrollIntoView(tab);
@@ -88,19 +95,11 @@ public partial class MainWindow : Window
         if (pane.TryGetCommandManager() is { } commands) action(commands);
     }
 
-    public async Task CloseTabOrWindowAsync()
-    {
-        if (SelectedTab is { } tab) await CloseTabsAsync([tab]);
-        else Close();
-    }
-
-    /// <returns>すべてのタブを閉じた場合だけtrue。取り消した場合は1つも閉じない。</returns>
-    public Task<bool> CloseAllTabsAsync() => CloseTabsAsync([.. _model.Tabs]);
-
     /// <summary>ウインドウを閉じた後に、Dockから開き直す。</summary>
     public void Reopen()
     {
         if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
     }
 
@@ -110,42 +109,6 @@ public partial class MainWindow : Window
         await MessageDialog.ShowAsync(this, "バージョン情報", "Kinoko Editor - キノコエディタ",
             $"バージョン {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}\n\nCopyright (c) 2026 kinoko-editor\nMIT Licenseで公開しています。",
             ["閉じる"]);
-    }
-
-    private async Task<bool> CloseTabsAsync(DocumentTab[] tabs)
-    {
-        if (_isClosing) return false;
-        if (Editor.IsComposing)
-        {
-            ShowCompositionNotice("変換を確定または取り消してから、もう一度操作してください。");
-            return false;
-        }
-        _isClosing = true;
-        try
-        {
-            // 編集画面から送信済みの変更を受け取り終えてから、未保存かどうかを判断する。
-            await TryCaptureAsync();
-            foreach (var tab in tabs.Where(tab => tab.IsDirty))
-            {
-                Reopen();
-                Tabs.SelectedItem = tab;
-                if (await MessageDialog.ShowAsync(this, "未保存の変更", $"「{tab.Document.Name}」の変更を破棄しますか？",
-                    "保存の機能は、まだ組み込んでいません。閉じると、変更した内容は失われます。", ["破棄", "キャンセル"], defaultIndex: 1) != 0) return false;
-            }
-            foreach (var tab in tabs)
-            {
-                int index = Tabs.SelectedIndex;
-                _model.Tabs.Remove(tab);
-                if (_shown == tab) _shown = null;
-                if (Tabs.SelectedIndex < 0 && _model.Tabs.Count > 0) Tabs.SelectedIndex = Math.Min(index, _model.Tabs.Count - 1);
-                await Editor.CloseAsync(tab);
-            }
-            return true;
-        }
-        finally
-        {
-            _isClosing = false;
-        }
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
