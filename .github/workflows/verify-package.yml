@@ -7,25 +7,75 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  edit:
+  package:
     runs-on: windows-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [public, verify]
+    timeout-minutes: 20
     steps:
-      - name: リッチ編集での入力、保存、取り消し
+      - uses: actions/checkout@v7
+        with:
+          ref: b33c9ed5c2194979b287ffd8cb857072d8a07b7f
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 配布用ZIPの作成
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: ./tools/package.ps1
+      - name: ZIPと製品情報の確認
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ('${{ matrix.target }}' -eq 'public') { gh release download v0.4.0 -R kinoko-editor/kinoko -D package }
-          else { gh run download 53113169327 -R kinoko-editor/kinoko -n KinokoEditor-verify-415e1ea -D package }
+          $zip = (Get-Item artifacts/KinokoEditor-0.4.0-win-x64.zip).FullName
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.4.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/check"
+          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe").VersionInfo
+          $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
+          if ($info.FileVersion -ne '0.4.0.0' -or $info.ProductVersion -cne '0.4.0+b33c9ed5c2194979b287ffd8cb857072d8a07b7f') { throw '版番号が違います。' }
+          if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KinokoEditor-verify-b33c9ed
+          path: artifacts/KinokoEditor-0.4.0-win-x64.zip*
+          if-no-files-found: error
+          retention-days: 7
+      - name: 起動とタイトルの確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -PassThru
+          try {
+            $title = ''
+            foreach ($i in 1..30) {
+              Start-Sleep 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "起動直後に終了しました（終了コード $($app.ExitCode)）。" }
+              $title = $app.MainWindowTitle
+              if ($title) { break }
+            }
+            "タイトル: $title"
+            if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
+
+  edit:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: KinokoEditor-verify-b33c9ed
+          path: package
+      - name: リッチ編集での入力、保存、取り消し
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           $zip = "$PWD/package/KinokoEditor-0.4.0-win-x64.zip"
           if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
@@ -60,12 +110,9 @@ jobs:
             Shot 3-typed
             $saved = [IO.File]::ReadAllText($doc)
             "入力して保存: $($saved.Substring(0, 20).Replace("`r`n", '⏎')) ほかは不変=$($saved.Substring($saved.IndexOf('start')) -ceq $text)"
-            foreach ($n in 1..4) {
-              Keys '^z' 2
-              Keys '^s' 3
-              $now = [IO.File]::ReadAllText($doc)
-              "${{ matrix.target }} 取り消し$($n)回: $($now.Substring(0, 12).Replace("`r`n", '⏎')) 元と同じ=$($now -ceq $text)"
-            }
+            Keys '^z' 3
+            Keys '^s' 4
+            "取り消して保存: 元と同じ=$([IO.File]::ReadAllText($doc) -ceq $text)"
             Keys '%3' 5
             Shot 4-source
             Keys '%1' 5
@@ -76,6 +123,87 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screens-${{ matrix.target }}
+          name: screens
+          path: screens
+          retention-days: 2
+
+  format:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: KinokoEditor-verify-b33c9ed
+          path: package
+      - name: URL、リスト、書式、検索、図の確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$PWD/package/KinokoEditor-0.4.0-win-x64.zip"
+          if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/check"
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'
+          New-Item -ItemType Directory screens -Force | Out-Null
+          $doc = "$env:RUNNER_TEMP/check/見本.md"
+          $n = "`r`n"
+          $text = (@('start https://example.com/a_b?c=1 end', '', '- one', '', '', '', '- two', '', '## 図', '', '```mermaid', 'flowchart LR', '  A[開始] --> B[終了]', '```', '', '| 名前 | 数 |', '|---|---|', '| しいたけ | 120 |', '', 'りんごとみかん') -join $n) + $n
+          [IO.File]::WriteAllText($doc, $text)
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$PWD/screens/$name.png")
+          }
+          function Keys($k, $wait) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+          try {
+            Start-Sleep 15
+            $app.Refresh()
+            [Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
+            [Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
+            Start-Sleep 2
+            Shot 1-view
+            Keys '%2' 5
+            Shot 2-rich
+            Keys '^{HOME}' 1
+            Keys 'abc' 1
+            Keys '^s' 2
+            $now = [IO.File]::ReadAllText($doc)
+            "URLを含む段落: 合格=$($now -ceq ('abc' + $text)) $($now.Split($n)[0])"
+            Keys '{DOWN}' 1
+            Keys '{HOME}' 1
+            Keys 'x' 1
+            Keys '^s' 2
+            $now = [IO.File]::ReadAllText($doc)
+            "リストの項目: 合格=$($now -ceq ('abc' + $text.Replace('- one', '- xone')))"
+            $now.Substring(0, 90).Replace($n, '⏎')
+            Keys '+{END}' 1
+            Keys '^b' 1
+            Keys '^s' 2
+            $now = [IO.File]::ReadAllText($doc)
+            "太字: 合格=$($now.Contains('- x**one**'))"
+            $now.Substring(0, 90).Replace($n, '⏎')
+            Keys '^f' 2
+            Keys 'two' 2
+            Shot 3-search
+            Keys '{ESC}' 1
+            Keys '^h' 2
+            Shot 4-replace
+            Keys '{ESC}' 1
+            Keys '%3' 3
+            Shot 5-source
+            Keys '%1' 4
+            Shot 6-view
+            Keys '^p' 8
+            Shot 7-print
+            Keys '{ESC}' 1
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-format
           path: screens
           retention-days: 2
