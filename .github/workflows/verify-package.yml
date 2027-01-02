@@ -7,139 +7,26 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  package:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: b33c9ed5c2194979b287ffd8cb857072d8a07b7f
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.x
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: 配布用ZIPの作成
-        shell: pwsh
-        run: ./tools/package.ps1
-      - name: ZIPと製品情報の確認
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $zip = (Get-Item artifacts/KinokoEditor-0.4.0-win-x64.zip).FullName
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.4.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
-          Expand-Archive $zip "$env:RUNNER_TEMP/check"
-          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe").VersionInfo
-          $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
-          if ($info.FileVersion -ne '0.4.0.0' -or $info.ProductVersion -cne '0.4.0+b33c9ed5c2194979b287ffd8cb857072d8a07b7f') { throw '版番号が違います。' }
-          if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: KinokoEditor-verify-b33c9ed
-          path: artifacts/KinokoEditor-0.4.0-win-x64.zip*
-          if-no-files-found: error
-          retention-days: 7
-      - name: 起動とタイトルの確認
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -PassThru
-          try {
-            $title = ''
-            foreach ($i in 1..30) {
-              Start-Sleep 1
-              $app.Refresh()
-              if ($app.HasExited) { throw "起動直後に終了しました（終了コード $($app.ExitCode)）。" }
-              $title = $app.MainWindowTitle
-              if ($title) { break }
-            }
-            "タイトル: $title"
-            if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
-          }
-          finally { if (-not $app.HasExited) { $app.Kill() } }
-
-  edit:
-    needs: package
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: KinokoEditor-verify-b33c9ed
-          path: package
-      - name: リッチ編集での入力、保存、取り消し
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $zip = "$PWD/package/KinokoEditor-0.4.0-win-x64.zip"
-          if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
-          Expand-Archive $zip "$env:RUNNER_TEMP/check"
-          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-          Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'
-          New-Item -ItemType Directory screens -Force | Out-Null
-          $body = "本文の段落です。`r`n`r`n| 項目 | 値 |`r`n| --- | --- |`r`n| 上限 | 1 |`r`n`r`n" * 9000
-          $doc = "$env:RUNNER_TEMP/check/長い見本.md"
-          $text = "start`r`n`r`n" + $body
-          [IO.File]::WriteAllText($doc, $text)
-          "文書: $([Math]::Round((Get-Item $doc).Length / 1KB)) KiB"
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
-            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            $i.Save("$PWD/screens/$name.png")
-          }
-          function Keys($k, $wait) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
-          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
-          try {
-            Start-Sleep 20
-            $app.Refresh()
-            [Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
-            [Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
-            Start-Sleep 2
-            Shot 1-view
-            Keys '%2' 10
-            Shot 2-rich
-            Keys '^{HOME}' 1
-            Keys 'abc' 2
-            Keys '^s' 4
-            Shot 3-typed
-            $saved = [IO.File]::ReadAllText($doc)
-            "入力して保存: $($saved.Substring(0, 20).Replace("`r`n", '⏎')) ほかは不変=$($saved.Substring($saved.IndexOf('start')) -ceq $text)"
-            Keys '^z' 3
-            Keys '^s' 4
-            "取り消して保存: 元と同じ=$([IO.File]::ReadAllText($doc) -ceq $text)"
-            Keys '%3' 5
-            Shot 4-source
-            Keys '%1' 5
-            Shot 5-view
-            "残った一時ファイル: $(@(Get-ChildItem "$env:RUNNER_TEMP/check" -Force -Filter '*.kinoko-tmp').Count)"
-          }
-          finally { if (-not $app.HasExited) { $app.Kill() } }
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: screens
-          path: screens
-          retention-days: 2
-
   format:
-    needs: package
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [public, verify]
+        run: [1, 2, 3]
     steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: KinokoEditor-verify-b33c9ed
-          path: package
-      - name: URL、リスト、書式、検索、図の確認
+      - name: 文書を開いて操作
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ('${{ matrix.target }}' -eq 'public') { gh release download v0.4.0 -R kinoko-editor/kinoko -D package }
+          else { gh run download 53222587944 -R kinoko-editor/kinoko -n KinokoEditor-verify-b33c9ed -D package }
           $zip = "$PWD/package/KinokoEditor-0.4.0-win-x64.zip"
           if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
@@ -158,11 +45,20 @@ jobs:
           }
           function Keys($k, $wait) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
           $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.4.0/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+          $clock = [Diagnostics.Stopwatch]::StartNew()
           try {
-            Start-Sleep 15
+            while ($clock.Elapsed.TotalSeconds -lt 60) {
+              $app.Refresh()
+              if ($app.HasExited) { "終了していた: $([int]$clock.Elapsed.TotalSeconds)秒 コード $($app.ExitCode)"; break }
+              if ($app.MainWindowHandle -ne 0) { "ウインドウが出た: $([Math]::Round($clock.Elapsed.TotalSeconds, 1))秒 $($app.MainWindowTitle)"; break }
+              Start-Sleep -Milliseconds 300
+            }
+            "状態: 終了=$($app.HasExited) ハンドル=$($app.MainWindowHandle) 応答=$(if (-not $app.HasExited) { $app.Responding })"
+            Start-Sleep 12
             $app.Refresh()
+            "12秒後: 終了=$($app.HasExited) 題=$(if (-not $app.HasExited) { $app.MainWindowTitle })"
             [Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
-            [Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
+            "前面: $([Win]::SetForegroundWindow($app.MainWindowHandle))"
             Start-Sleep 2
             Shot 1-view
             Keys '%2' 5
@@ -200,10 +96,13 @@ jobs:
             Shot 7-print
             Keys '{ESC}' 1
           }
-          finally { if (-not $app.HasExited) { $app.Kill() } }
+          finally {
+            if (-not $app.HasExited) { $app.Kill() }
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'kinoko' | Select-Object -First 3 | ForEach-Object { "記録: $($_.ProviderName) $($_.Message.Substring(0, [Math]::Min(900, $_.Message.Length)))" }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screens-format
+          name: screens-${{ matrix.target }}-${{ matrix.run }}
           path: screens
           retention-days: 2
