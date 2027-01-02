@@ -32,7 +32,7 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
 
     private static string ReadScript(string name)
     {
-        using var stream = typeof(DocumentTab).Assembly.GetManifestResourceStream(name)
+        using var stream = typeof(MarkdownViewer).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException("閲覧画面の処理が見つかりません: " + name);
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd().Replace("export function", "function");

@@ -34,6 +34,26 @@ jobs:
       - name: 画面用部品のテスト
         working-directory: src/Kinoko.Web
         run: npm test
+      # 部品の組み込み漏れなどはビルドとテストでは分からないため、実際に文書を開いて確かめる。
+      - name: 文書を開いて異常終了しないことの確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $start = Get-Date
+          $doc = "$env:RUNNER_TEMP/起動の確認.md"
+          [IO.File]::WriteAllText($doc, "# 見出し`n`n本文`n`n``````mermaid`nflowchart LR`n  A --> B`n```````n")
+          $app = Start-Process src/Kinoko.App/bin/Release/net10.0-windows/kinoko.exe -ArgumentList "`"$doc`"" -PassThru
+          try {
+            foreach ($i in 1..25) {
+              Start-Sleep 1
+              $app.Refresh()
+              $errors = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime'; Level = 2; StartTime = $start } -ErrorAction SilentlyContinue | Where-Object Message -Match 'kinoko\.exe'
+              if ($errors) { throw "異常終了しました。`n$($errors[0].Message)" }
+              if ($app.HasExited) { throw "終了しました（終了コード $($app.ExitCode)）。" }
+            }
+            '文書を開いた後も動いています。'
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
 
   # Mac版と、Windows版と共有する部分を、対応する最も古いmacOS（Apple シリコン）で確かめる。
   test-mac:
