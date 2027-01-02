@@ -17,8 +17,17 @@
         <Style Selector="ComboBox#Mode:pressed /template/ Border#Background">
             <Setter Property="Background" Value="{DynamicResource Accent}" />
         </Style>
-        <Style Selector="ComboBox#Mode:focus-visible /template/ Border#Background">
+        <!-- キーボードで選ぶと、標準の青い背景が上に重なり、文字も黒になる。普段と同じ色にし、枠だけで示す。 -->
+        <Style Selector="ComboBox#Mode:focus-visible /template/ Border#HighlightBackground">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <Style Selector="ComboBox#Mode:focus /template/ ContentControl#ContentPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource Paper}" />
+        </Style>
+        <Style Selector="ComboBox#Mode:focus /template/ PathIcon#DropDownGlyph">
+            <Setter Property="Foreground" Value="{DynamicResource Paper}" />
         </Style>
         <Style Selector="ListBox#Tabs ListBoxItem">
             <Setter Property="Padding" Value="8,1" />
