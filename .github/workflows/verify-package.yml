@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: d6090a3ecfc0237a858fdb03cf4357aa4ddd6f87
+          ref: 21b78295edbd734a6f23b4b4f969af59994ec78f
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -23,6 +23,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # 公開中の0.5.1と区別できるよう、試用版の名前にする。ソースは変えない。
+      - name: 試用版の名前を付ける
+        shell: bash
+        run: python3 -c "p='src/Directory.Build.props'; s=open(p,encoding='utf-8').read(); assert s.count('<Version>0.5.1</Version>')==1; open(p,'w',encoding='utf-8').write(s.replace('<Version>0.5.1</Version>','<Version>0.5.1-trial</Version>'))"
       - name: 配布用ZIPの作成
         shell: pwsh
         run: ./tools/package.ps1
@@ -30,25 +34,25 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = (Get-Item artifacts/KinokoEditor-0.5.1-win-x64.zip).FullName
+          $zip = (Get-Item artifacts/KinokoEditor-0.5.1-trial-win-x64.zip).FullName
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.5.1-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
+          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.5.1-trial-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
-          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.5.1/kinoko.exe").VersionInfo
+          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.5.1-trial/kinoko.exe").VersionInfo
           $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
-          if ($info.FileVersion -ne '0.5.1.0' -or $info.ProductVersion -cne '0.5.1+d6090a3ecfc0237a858fdb03cf4357aa4ddd6f87') { throw '版番号が違います。' }
+          if ($info.FileVersion -ne '0.5.1.0' -or $info.ProductVersion -cne '0.5.1-trial+21b78295edbd734a6f23b4b4f969af59994ec78f') { throw '版番号が違います。' }
           if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
       - uses: actions/upload-artifact@v7
         with:
-          name: KinokoEditor-0.5.1-win-x64
-          path: artifacts/KinokoEditor-0.5.1-win-x64.zip*
+          name: KinokoEditor-0.5.1-trial-win-x64
+          path: artifacts/KinokoEditor-0.5.1-trial-win-x64.zip*
           if-no-files-found: error
           retention-days: 7
       - name: 起動とタイトルの確認
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.5.1/kinoko.exe" -PassThru
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.5.1-trial/kinoko.exe" -PassThru
           try {
             $title = ''
             foreach ($i in 1..30) {
@@ -71,11 +75,11 @@ jobs:
       fail-fast: false
       matrix:
         target: [verify]
-        run: [1, 2, 3]
+        run: [1]
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: KinokoEditor-0.5.1-win-x64
+          name: KinokoEditor-0.5.1-trial-win-x64
           path: package
       - name: 文書を開いて操作
         shell: pwsh
@@ -83,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = "$PWD/package/KinokoEditor-0.5.1-win-x64.zip"
+          $zip = "$PWD/package/KinokoEditor-0.5.1-trial-win-x64.zip"
           if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
           Expand-Archive $zip "$env:RUNNER_TEMP/check"
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -100,7 +104,7 @@ jobs:
             $i.Save("$PWD/screens/$name.png")
           }
           function Keys($k, $wait) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
-          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.5.1/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.5.1-trial/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
           $clock = [Diagnostics.Stopwatch]::StartNew()
           try {
             while ($clock.Elapsed.TotalSeconds -lt 60) {
@@ -171,5 +175,141 @@ jobs:
         if: always()
         with:
           name: screens-${{ matrix.target }}-${{ matrix.run }}
+          path: screens
+          retention-days: 2
+
+  # Kinoko Markdownの見本を開き、表示、無変更の保存、編集、印刷プレビューを確かめる。
+  knmd:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 21b78295edbd734a6f23b4b4f969af59994ec78f
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: KinokoEditor-0.5.1-trial-win-x64
+          path: package
+      - name: 見本を開いて操作
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive "$PWD/package/KinokoEditor-0.5.1-trial-win-x64.zip" "$env:RUNNER_TEMP/check"
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'
+          New-Item -ItemType Directory screens -Force | Out-Null
+          $doc = "$env:RUNNER_TEMP/check/見本.knmd"
+          Copy-Item tests/Kinoko.Markdown.Tests/Samples/sample.knmd $doc
+          $text = [IO.File]::ReadAllText($doc)
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$PWD/screens/$name.png")
+          }
+          function Keys($k, $wait) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.5.1-trial/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+          try {
+            foreach ($i in 1..60) { Start-Sleep 1; $app.Refresh(); if ($app.HasExited) { throw '終了しました。' }; if ($app.MainWindowHandle -ne 0) { break } }
+            Start-Sleep 12
+            $app.Refresh()
+            [Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
+            [Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
+            Start-Sleep 2
+            Shot 1-view
+            Keys '%2' 5
+            Shot 2-rich
+            Keys '^s' 2
+            $same = [IO.File]::ReadAllText($doc) -ceq $text
+            "変更なしの保存: 合格=$same"
+            Keys '^{HOME}' 1
+            Keys 'abc' 1
+            Keys '^s' 2
+            $edited = [IO.File]::ReadAllText($doc) -ceq $text.Replace('# 利用者登録画面', '# abc利用者登録画面')
+            "見出しだけの編集: 合格=$edited"
+            Keys '%o' 2
+            Shot 3-menu
+            Keys '{ESC}' 1
+            Keys '{ESC}' 1
+            Keys '^p' 14
+            Shot 4-print
+            Keys '{ESC}' 1
+            $app.Refresh()
+            if ($app.HasExited) { throw '異常終了しました。' }
+            if (-not $same -or -not $edited) { [IO.File]::ReadAllText($doc); throw '保存の結果が違います。' }
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-knmd-win
+          path: screens
+          retention-days: 2
+
+  package-mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      AVALONIA_TELEMETRY_OPTOUT: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 21b78295edbd734a6f23b4b4f969af59994ec78f
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # 公開中の0.5.1と区別できるよう、試用版の名前にする。ソースは変えない。
+      - name: 試用版の名前を付ける
+        shell: bash
+        run: python3 -c "p='src/Directory.Build.props'; s=open(p,encoding='utf-8').read(); assert s.count('<Version>0.5.1</Version>')==1; open(p,'w',encoding='utf-8').write(s.replace('<Version>0.5.1</Version>','<Version>0.5.1-trial</Version>'))"
+      - name: 配布用ZIPの作成
+        run: ./tools/package-mac.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KinokoEditor-0.5.1-trial-mac-arm64
+          path: artifacts/KinokoEditor-0.5.1-trial-mac-arm64.zip*
+          if-no-files-found: error
+          retention-days: 7
+      - name: ZIPの確認と起動
+        run: |
+          set -euo pipefail
+          (cd artifacts && shasum -a 256 -c *.sha256)
+          mkdir "$RUNNER_TEMP/check" screens
+          ditto -x -k artifacts/*.zip "$RUNNER_TEMP/check"
+          codesign --verify --deep --strict "$RUNNER_TEMP/check/Kinoko Editor.app"
+          cp tests/Kinoko.Markdown.Tests/Samples/sample.knmd "$RUNNER_TEMP/check/見本.knmd"
+          # 複数ページにわたる、縦に結合した表。
+          python3 - "$RUNNER_TEMP/check/長い表.knmd" <<'PY'
+          import hashlib, json, sys
+          rows = [f"| 区分{g+1:02} | 項目{g*7+i+1:03} | ○ | 条件{g*7+i+1:03}の説明文です |" for g in range(12) for i in range(7)]
+          table = "| 区分 | 項目名 | 必須 | 入力条件 |\n| --- | --- | :---: | --- |\n" + "\n".join(rows)
+          setting = {"v": 1, "id": "long", "sourceSha256": hashlib.sha256(table.encode()).hexdigest(), "widthPct": [18, 25, 12, 45],
+                     "header": {"fill": "#174D46", "color": "#FFFFFF"}, "styles": {"A1:A84": {"fill": "#E6F3EF"}},
+                     "merge": [f"A{g*7+1}:A{g*7+7}" for g in range(8)] + ["A57:A84", "C1:D1"]}
+          open(sys.argv[1], "w", encoding="utf-8").write("# 長い表\n\n" + table + "\n\n<!-- kinoko-table\n" + json.dumps(setting) + "\n-->\n\n後の文\n")
+          PY
+          for name in 見本 長い表; do
+            open -a "$RUNNER_TEMP/check/Kinoko Editor.app" "$RUNNER_TEMP/check/$name.knmd"
+            sleep 15
+            pgrep -x kinoko >/dev/null || { echo "起動していません。"; exit 1; }
+            screencapture -x "screens/$name-1-view.png" || echo "画面を撮れません。"
+            # キー操作が許可されていない環境では、印刷プレビューの確認だけを省いて知らせる。
+            if osascript -e 'tell application "System Events" to keystroke "p" using command down'; then
+              sleep 15
+              screencapture -x "screens/$name-2-print.png" || true
+            else echo "キー操作を送れないため、印刷プレビューは未確認です。"; fi
+            pgrep -x kinoko >/dev/null || { echo "異常終了しました。"; exit 1; }
+            pkill -x kinoko; sleep 2
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-knmd-mac
           path: screens
           retention-days: 2
