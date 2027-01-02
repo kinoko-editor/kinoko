@@ -7,23 +7,15 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  print:
+  package:
     runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        v: [after]
-        doc: [full]
-        run: [twice, twice2]
+    timeout-minutes: 20
     steps:
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          ref: 5337b7065d8c02f4620c8e9fbd3122b362a21de6
+          ref: f58c309d95c1d0b55ca3562bc141789e59fc828b
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -31,50 +23,75 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: 修正案の適用
-        if: matrix.v == 'after'
-        shell: bash
-        run: |
-          cat > fix.patch <<'PATCH'
-          diff --git a/src/Kinoko.App/MainWindow.xaml.cs b/src/Kinoko.App/MainWindow.xaml.cs
-          index 64803c4..68730cd 100644
-          --- a/src/Kinoko.App/MainWindow.xaml.cs
-          +++ b/src/Kinoko.App/MainWindow.xaml.cs
-          @@ -304,13 +304,14 @@ public partial class MainWindow : Window
-               }
- 
-               // 未保存の変更を含む現在の内容を、配色にかかわらず白背景で出力する。
-          -    private void PrintDocument(object sender, RoutedEventArgs e)
-          +    // 閲覧画面がキーを処理している間に開くと、印刷用の画面が応答を待ったまま止まるため、処理を抜けてから開く。
-          +    private void PrintDocument(object sender, RoutedEventArgs e) => Dispatcher.InvokeAsync(() =>
-               {
-          -        if (_composing || Tabs.SelectedItem is not DocumentTab tab) return;
-          +        if (_composing || Tabs.SelectedItem is not DocumentTab tab || OwnedWindows.OfType<PrintDialog>().Any()) return;
-                   string source = tab.Source;
-                   var directory = Path.GetDirectoryName(tab.FilePath);
-                   new PrintDialog(this, tab.Document.Name, directory, layout => RenderAsync(source, directory, false, layout)).ShowDialog();
-          -    }
-          +    });
- 
-               // 大きな文書の受け渡しで使った文字列は、次の回収まで数十MB残り続ける。操作が落ち着いてから返す。
-               private void ReleaseLargeText(DocumentTab tab)
-          PATCH
-          git apply fix.patch
-          git diff --stat
-      - name: ビルド
-        run: dotnet build src/Kinoko.App -c Release -warnaserror
-      - name: 印刷画面の比較
+      - name: 配布用ZIPの作成
+        shell: pwsh
+        run: ./tools/package.ps1
+      - name: ZIPと製品情報の確認
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Add-Type 'using System; using System.Runtime.InteropServices; public static class Mouse { [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, int d, IntPtr e); public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); } }'
+          $zip = (Get-Item artifacts/KinokoEditor-0.5.0-win-x64.zip).FullName
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content "$zip.sha256" -Raw) -cne "$hash  KinokoEditor-0.5.0-win-x64.zip`n") { throw 'SHA-256が一致しません。' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/check"
+          $info = (Get-Item "$env:RUNNER_TEMP/check/KinokoEditor-0.5.0/kinoko.exe").VersionInfo
+          $info | Format-List ProductName, FileDescription, CompanyName, LegalCopyright, ProductVersion, FileVersion, OriginalFilename
+          if ($info.FileVersion -ne '0.5.0.0' -or $info.ProductVersion -cne '0.5.0+f58c309d95c1d0b55ca3562bc141789e59fc828b') { throw '版番号が違います。' }
+          if ($info.ProductName -cne 'Kinoko Editor - キノコエディタ') { throw '製品名が違います。' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KinokoEditor-0.5.0-win-x64
+          path: artifacts/KinokoEditor-0.5.0-win-x64.zip*
+          if-no-files-found: error
+          retention-days: 7
+      - name: 起動とタイトルの確認
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.5.0/kinoko.exe" -PassThru
+          try {
+            $title = ''
+            foreach ($i in 1..30) {
+              Start-Sleep 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "起動直後に終了しました（終了コード $($app.ExitCode)）。" }
+              $title = $app.MainWindowTitle
+              if ($title) { break }
+            }
+            "タイトル: $title"
+            if ($title -cne 'Kinoko Editor - キノコエディタ') { throw 'タイトルが違います。' }
+          }
+          finally { if (-not $app.HasExited) { $app.Kill() } }
+
+  format:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [verify]
+        run: [1, 2, 3]
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: KinokoEditor-0.5.0-win-x64
+          path: package
+      - name: 文書を開いて操作
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$PWD/package/KinokoEditor-0.5.0-win-x64.zip"
+          if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(" ")[0]) { throw 'ZIPが違います。' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/check"
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'
           New-Item -ItemType Directory screens -Force | Out-Null
-          $doc = "$env:RUNNER_TEMP/見本.md"
+          $doc = "$env:RUNNER_TEMP/check/見本.md"
           $n = "`r`n"
           $text = (@('start https://example.com/a_b?c=1 end', '', '- one', '', '', '', '- two', '', '## 図', '', '```mermaid', 'flowchart LR', '  A[開始] --> B[終了]', '```', '', '| 名前 | 数 |', '|---|---|', '| しいたけ | 120 |', '', 'りんごとみかん') -join $n) + $n
-          if ('${{ matrix.doc }}' -eq 'plain') { $text = "# 見出し${n}${n}本文${n}" }
           [IO.File]::WriteAllText($doc, $text)
           function Shot($name) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -83,7 +100,7 @@ jobs:
             $i.Save("$PWD/screens/$name.png")
           }
           function Keys($k, $wait) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
-          $app = Start-Process "$PWD/src/Kinoko.App/bin/Release/net10.0-windows/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
+          $app = Start-Process "$env:RUNNER_TEMP/check/KinokoEditor-0.5.0/kinoko.exe" -ArgumentList "`"$doc`"" -PassThru
           $clock = [Diagnostics.Stopwatch]::StartNew()
           try {
             while ($clock.Elapsed.TotalSeconds -lt 60) {
@@ -100,31 +117,59 @@ jobs:
             "前面: $([Win]::SetForegroundWindow($h))"
             Start-Sleep 2
             Shot 1-view
-            switch ('${{ matrix.run }}') {
-              'key' { Keys '%1' 4 }
-              'click' { [Mouse]::Click(500, 560); Start-Sleep 2 }
-              'edit' { Keys '%2' 5; Keys '^{HOME}' 1; Keys 'abc' 1; Keys '%1' 4 }
-              'twice' { [Mouse]::Click(500, 560); Start-Sleep 2; try { Keys '^p' 0; Keys '^p' 0; Keys '^p' 0 } catch { "送信: $($_.Exception.Message)" } }
-              'twice2' { Keys '%2' 5; try { Keys '^p' 0; Keys '^p' 0; Keys '^p' 0 } catch { "送信: $($_.Exception.Message)" } }
-              'editor' { Keys '%2' 5; Keys '^{HOME}' 1 }
-            }
-            if ('${{ matrix.run }}' -notlike 'twice*') { Keys '^p' 1 }
-            Start-Sleep 14
-            Shot 2-print
+            Keys '%2' 5
+            Shot 2-rich
+            Keys '^{HOME}' 1
+            Keys 'abc' 1
+            Keys '^s' 2
+            $now = [IO.File]::ReadAllText($doc)
+            "URLを含む段落: 合格=$($now -ceq ('abc' + $text)) $($now.Split($n)[0])"
+            Keys '{DOWN}' 1
+            Keys '{HOME}' 1
+            Keys 'x' 1
+            Keys '^s' 2
+            $now = [IO.File]::ReadAllText($doc)
+            "リストの項目: 合格=$($now.Contains('- xone') -and $now.Contains('- two') -and $now.StartsWith('abcstart'))"
+            $now.Substring(0, 90).Replace($n, '⏎')
+            Keys '+{END}' 1
+            Keys '^b' 1
+            Keys '^s' 2
+            $now = [IO.File]::ReadAllText($doc)
+            "太字: 合格=$($now.Contains('- x**one**'))"
+            $now.Substring(0, 90).Replace($n, '⏎')
+            Keys '^f' 2
+            Keys 'two' 2
+            Shot 3-search
+            Keys '{ESC}' 1
+            Keys '^h' 2
+            Shot 4-replace
+            Keys '{ESC}' 1
+            Keys '%3' 3
+            Shot 5-source
+            Keys '%1' 4
+            Shot 6-view
+            Keys '^p' 14
+            Shot 7-print
             Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
             $A = [System.Windows.Automation.AutomationElement]
-            try {
-              $all = @($A::RootElement.FindAll('Descendants', [System.Windows.Automation.PropertyCondition]::new($A::ProcessIdProperty, $app.Id)))
-              $ready = @($all | Where-Object { $_.Current.Name -match '^[0-9]+ / [0-9]+$' }).Count
-              $dialogs = @($all | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window -and $_.Current.Name -match '印刷' }).Count
-              "判定: プレビュー=$ready 印刷画面=$dialogs"
-            } catch { "判定: 応答なし $($_.Exception.Message.Split([char]10)[0])" }
-            $app.Refresh(); "最後: 終了=$($app.HasExited)"
+            $all = @($A::RootElement.FindAll('Descendants', [System.Windows.Automation.PropertyCondition]::new($A::ProcessIdProperty, $app.Id)))
+            $ready = @($all | Where-Object { $_.Current.Name -match '^[0-9]+ / [0-9]+$' }).Count
+            $button = @($all | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -eq '印刷' -and $_.Current.IsEnabled }).Count
+            "印刷プレビュー: 合格=$($ready -eq 1 -and $button -eq 1)"
+            if ($ready -ne 1 -or $button -ne 1) { throw '印刷プレビューが出ていません。' }
+            Keys '{ESC}' 1
+            $app.Refresh()
+            if (-not $now.Contains('- x**one**') -or -not $now.StartsWith('abcstart https://example.com/a_b?c=1 end')) { throw '編集または保存の結果が違います。' }
+            "最後: 終了=$($app.HasExited)"
+            if ($app.HasExited) { throw '異常終了しました。' }
           }
-          finally { if (-not $app.HasExited) { $app.Kill() } }
+          finally {
+            if (-not $app.HasExited) { $app.Kill() }
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'kinoko' | Select-Object -First 3 | ForEach-Object { "記録: $($_.ProviderName) $($_.Message.Substring(0, [Math]::Min(900, $_.Message.Length)))" }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: print-${{ matrix.v }}-${{ matrix.run }}
+          name: screens-${{ matrix.target }}-${{ matrix.run }}
           path: screens
           retention-days: 2
