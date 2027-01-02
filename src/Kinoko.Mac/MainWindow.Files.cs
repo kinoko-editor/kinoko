@@ -57,15 +57,16 @@ public partial class MainWindow : IDocumentPrompts
     }
 
     /// <returns>すべてのタブを閉じた場合だけtrue。取り消した場合は1つも閉じない。</returns>
-    public Task<bool> CloseAllTabsAsync() => CloseTabsAsync([.. _model.Tabs]);
+    public Task<bool> CloseAllTabsAsync() => CloseTabsAsync([.. _model.Tabs], closingWindow: true);
 
-    private async Task<bool> CloseTabsAsync(DocumentTab[] tabs)
+    private async Task<bool> CloseTabsAsync(DocumentTab[] tabs, bool closingWindow = false)
     {
         bool closed = false;
         await RunFileOperationAsync(async () =>
         {
             if (!await _workflow.ConfirmCloseAsync([.. tabs.Select(tab => tab.Document)])) return;
             foreach (var tab in tabs) await RemoveTabAsync(tab);
+            if (!closingWindow && _model.CreatePlaceholder() is { } blank) AddTab(blank);
             closed = true;
         });
         return closed;
@@ -140,7 +141,14 @@ public partial class MainWindow : IDocumentPrompts
             if (await _workflow.ReadAsync(path) is not { } content) return true;
             var document = new Document(Path.GetFileName(path));
             document.Load(path, content);
-            AddTab(new DocumentTab(document) { Mode = "閲覧" });
+            var blank = _model.PlaceholderToReplace();
+            if (blank != null)
+            {
+                try { await CapturePositionAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch (Exception ex) when (ex is TimeoutException or InvalidOperationException) { blank = null; }
+            }
+            AddTab(new DocumentTab(document));
+            if (blank is { IsPlaceholder: true } && !Editor.IsComposing) await RemoveTabAsync(blank);
             Remember(path);
             return true;
         }

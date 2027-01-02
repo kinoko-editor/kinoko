@@ -264,11 +264,6 @@
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE700;" />
                         </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem FontSize="12" Header="閲覧" InputGestureText="Alt+1" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="ChangeMode">
-                        <MenuItem.Icon>
-                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE890;" />
-                        </MenuItem.Icon>
-                    </MenuItem>
                     <MenuItem FontSize="12" Header="リッチ編集" InputGestureText="Alt+2" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="ChangeMode">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE70F;" />
@@ -349,7 +344,7 @@
                             <TextBlock Text="目次" />
                         </StackPanel>
                     </ToggleButton>
-                    <ComboBox x:Name="Mode" DockPanel.Dock="Right" Width="124" Height="32" MinHeight="0" FontSize="14" Margin="8,2,4,2" VerticalAlignment="Center" ToolTip="Alt+1 閲覧　Alt+2 リッチ編集　Alt+3 ソース編集"
+                    <ComboBox x:Name="Mode" DockPanel.Dock="Right" Width="124" Height="32" MinHeight="0" FontSize="14" Margin="8,2,4,2" VerticalAlignment="Center" ToolTip="Alt+2 リッチ編集　Alt+3 ソース編集"
                               Visibility="{Binding HasItems, ElementName=Tabs, Converter={StaticResource VisibleIf}}"
                               AutomationProperties.Name="操作モード" ItemsSource="{Binding Modes}"
                               SelectedItem="{Binding SelectedItem.Mode, ElementName=Tabs, Mode=OneWay}">

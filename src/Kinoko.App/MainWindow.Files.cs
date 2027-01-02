@@ -94,8 +94,15 @@ public partial class MainWindow : IDocumentPrompts
             if (await _workflow.ReadAsync(path) is not { } content) return true;
             var document = new Document(Path.GetFileName(path));
             document.Load(path, content);
-            var tab = new DocumentTab(document) { Mode = "閲覧" };
+            var tab = new DocumentTab(document);
+            var blank = _model.PlaceholderToReplace();
+            if (blank != null && !_composing && _editor?.CoreWebView2 != null)
+            {
+                try { await _editor.GetPositionAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or COMException) { blank = null; }
+            }
             AddTab(tab);
+            if (blank is { IsPlaceholder: true } && !_composing) RemoveTab(blank);
             UpdateRecent(recent => recent.Add(path));
             return true;
         }
@@ -173,6 +180,7 @@ public partial class MainWindow : IDocumentPrompts
         if (_model.Tabs.Count == 0)
         {
             Outline.IsChecked = false;
+            if (!_closing && _model.CreatePlaceholder() is { } blank) AddTab(blank);
             return;
         }
         if (Tabs.SelectedIndex < 0)

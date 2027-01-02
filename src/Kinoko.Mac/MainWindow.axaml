@@ -84,7 +84,7 @@
             <Border Background="{DynamicResource Paper}" CornerRadius="9" BorderBrush="#508CA9A3" BorderThickness="1" Padding="6,0">
                 <DockPanel VerticalAlignment="Center">
                     <ComboBox x:Name="Mode" DockPanel.Dock="Right" Width="136" Height="32" Margin="8,2,4,2" ItemsSource="{Binding Modes}"
-                              SelectionChanged="OnModeChanged" ToolTip.Tip="⌘1 閲覧　⌘2 リッチ編集　⌘3 ソース編集" AutomationProperties.Name="操作モード">
+                              SelectionChanged="OnModeChanged" ToolTip.Tip="⌘2 リッチ編集　⌘3 ソース編集" AutomationProperties.Name="操作モード">
                         <ComboBox.Resources>
                             <ResourceDictionary>
                                 <!-- 標準の矢印は本文の色のため、Accentの背景に合わせる。 -->
