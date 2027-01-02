@@ -58,6 +58,7 @@ public static class DocumentStyle
             .tiptap .ProseMirror-selectednode{outline:2px solid #148979}
             .tiptap.ProseMirror pre{white-space:pre}.tiptap.ProseMirror pre.protected{white-space:pre-wrap;border-radius:0}
             .tiptap col{min-width:0!important}
+            .tiptap :is(td,th).selectedCell{background:#14897938;outline:2px solid var(--accent);outline-offset:-2px}
             /* 空行を挟むチェックリストは項目ごとに分かれるため、閲覧と同じく1つのリストに見せる。 */
             .tiptap ul[data-type=taskList]+ul[data-type=taskList]{margin-top:-1em}
             .protected,[role=status]{background:#859ba322;padding:10px;border-left:3px solid #709189}
