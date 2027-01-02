@@ -121,6 +121,11 @@
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE710;" />
                         </MenuItem.Icon>
                     </MenuItem>
+                    <MenuItem FontSize="12" Header="新規作成（Kinoko Markdown）" Click="NewKinokoTab">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE710;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
                     <MenuItem FontSize="12" Header="開く…" InputGestureText="Ctrl+O" Click="OpenDocument">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE838;" />
@@ -139,6 +144,11 @@
                     <MenuItem FontSize="12" Header="名前を付けて保存…" InputGestureText="Ctrl+Shift+S" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="SaveDocumentAs">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE792;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem FontSize="12" Header="標準Markdownに書き出す…" Click="ExportDocument" IsEnabled="{Binding SelectedItem.IsKinoko, ElementName=Tabs, FallbackValue=False}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xEDE1;" />
                         </MenuItem.Icon>
                     </MenuItem>
                     <MenuItem FontSize="12" Header="印刷 / PDF…" InputGestureText="Ctrl+P" IsEnabled="{Binding HasItems, ElementName=Tabs}" Click="PrintDocument">
@@ -218,6 +228,33 @@
                     <MenuItem FontSize="12" Header="コードブロック" Tag="block" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE943;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                </MenuItem>
+                <MenuItem Header="書式(_O)" IsEnabled="{Binding SelectedItem.IsKinoko, ElementName=Tabs, FallbackValue=False}" ToolTip="Kinoko Markdown（.knmd）の文書で使えます" ToolTipService.ShowOnDisabled="True">
+                    <MenuItem FontSize="12" Header="文字の書式…" Tag="textStyle" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE8D3;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem FontSize="12" Header="セルの書式…" Tag="cellStyle" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE790;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem FontSize="12" Header="セルを結合…" Tag="mergeCells" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}" />
+                    <MenuItem FontSize="12" Header="セルの結合を解除" Tag="splitCells" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}" />
+                    <MenuItem FontSize="12" Header="表の列幅・行高・罫線…" Tag="tableStyle" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE80A;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem FontSize="12" Header="表の書式を再適用・解除…" Tag="restoreTable" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}" />
+                    <Separator />
+                    <MenuItem FontSize="12" Header="ページ設定…" Tag="pageSetup" Click="FormatDocument" IsEnabled="{Binding IsEnabled, ElementName=Formatting}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE7C3;" />
                         </MenuItem.Icon>
                     </MenuItem>
                 </MenuItem>

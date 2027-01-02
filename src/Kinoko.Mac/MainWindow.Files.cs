@@ -9,6 +9,8 @@ public partial class MainWindow : IDocumentPrompts
 {
     // 種類の名前はほかのアプリの登録で変わることがあるため、拡張子だけで指定する。
     private static readonly FilePickerFileType MarkdownFiles = new("Markdown") { Patterns = ["*.md", "*.markdown"] };
+    private static readonly FilePickerFileType KinokoFiles = new("Kinoko Markdown") { Patterns = ["*.knmd"] };
+    private static readonly FilePickerFileType AllFiles = new("Markdown") { Patterns = ["*.md", "*.markdown", "*.knmd"] };
 
     private readonly DocumentWorkflow _workflow;
 
@@ -42,6 +44,11 @@ public partial class MainWindow : IDocumentPrompts
 
     public Task SaveAsync() => SaveSelectedAsync(_workflow.SaveAsync);
     public Task SaveAsAsync() => SaveSelectedAsync(document => _workflow.SaveAsAsync(document));
+
+    public Task ExportAsync() => RunFileOperationAsync(async () =>
+    {
+        if (SelectedTab is { IsKinoko: true } tab) await _workflow.ExportAsync(tab.Document);
+    });
 
     public async Task CloseTabOrWindowAsync()
     {
@@ -129,8 +136,7 @@ public partial class MainWindow : IDocumentPrompts
                 Remember(path);
                 return true;
             }
-            if (Path.GetExtension(path).ToLowerInvariant() is not (".md" or ".markdown"))
-                throw new IOException("Markdownファイル（.md）を選んでください。");
+            DocumentFormats.EnsureSupported(path);
             if (await _workflow.ReadAsync(path) is not { } content) return true;
             var document = new Document(Path.GetFileName(path));
             document.Load(path, content);
@@ -153,7 +159,7 @@ public partial class MainWindow : IDocumentPrompts
     private async Task<string?> PickFileAsync()
     {
         await MainMenu.WaitForHighlightAsync();
-        var files = await StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [MarkdownFiles] });
+        var files = await StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = [AllFiles] });
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
@@ -164,26 +170,30 @@ public partial class MainWindow : IDocumentPrompts
         return await MessageDialog.ShowAsync(this, title, heading, body, choices, defaultIndex);
     }
 
-    async Task<string?> IDocumentPrompts.ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath)
+    async Task<string?> IDocumentPrompts.ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath, bool export)
     {
+        var format = export ? DocumentFormat.Markdown : document.Format;
+        var title = export ? "標準Markdownに書き出す" : "名前を付けて保存";
         var folder = Path.GetDirectoryName(document.Path) is { } directory ? await StorageProvider.TryGetFolderFromPathAsync(directory) : null;
         await MainMenu.WaitForHighlightAsync();
         while (true)
         {
             var file = await StorageProvider.SaveFilePickerAsync(new()
             {
-                Title = $"名前を付けて保存（{DocumentTab.GetEncodingName(encoding)}・{DocumentTab.GetLineBreakName(document.Text)}）",
-                FileTypeChoices = [MarkdownFiles],
-                DefaultExtension = "md",
-                SuggestedFileName = document.Path is null ? document.Name + ".md" : document.Name,
+                Title = $"{title}（{DocumentTab.GetEncodingName(encoding)}・{DocumentTab.GetLineBreakName(document.Text)}）",
+                FileTypeChoices = format == DocumentFormat.Kinoko ? [KinokoFiles] : export ? [MarkdownFiles] : [MarkdownFiles, KinokoFiles],
+                DefaultExtension = format == DocumentFormat.Kinoko ? "knmd" : "md",
+                SuggestedFileName = DocumentFormats.SuggestName(document, format),
                 SuggestedStartLocation = folder
             });
             if (file?.TryGetLocalPath() is not { } path) return null;
             if (!DocumentWorkflow.IsSamePath(path, excludedPath)) return path;
-            await ((IDocumentPrompts)this).ChooseAsync("名前を付けて保存", "元のファイルは選べません",
+            await ((IDocumentPrompts)this).ChooseAsync(title, "元のファイルは選べません",
                 "元のファイルを残すため、別の名前か場所を指定してください。", ["選び直す"]);
         }
     }
+
+    bool IDocumentPrompts.IsOpened(string path) => _model.Tabs.Any(tab => DocumentWorkflow.IsSamePath(tab.FilePath, path));
 
     async Task<DocumentEncoding?> IDocumentPrompts.ChooseEncodingAsync(string path, byte[] bytes)
     {

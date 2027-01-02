@@ -22,11 +22,13 @@ internal static class MainMenu
     public static void AttachTo(MainWindow window)
     {
         var create = Item("新規作成", new(Key.N, KeyModifiers.Meta), window.CreateTab);
+        var createKinoko = Item("新規作成（Kinoko Markdown）", null, window.CreateKinokoTab);
         var open = Item("開く…", new(Key.O, KeyModifiers.Meta), window.OpenAsync);
         var recent = Item("最近開いたファイル…", null, window.OpenRecentAsync);
         var close = Item("閉じる", new(Key.W, KeyModifiers.Meta), window.CloseTabOrWindowAsync);
         var save = Item("保存", new(Key.S, KeyModifiers.Meta), window.SaveAsync);
         var saveAs = Item("名前を付けて保存…", new(Key.S, KeyModifiers.Meta | KeyModifiers.Shift), window.SaveAsAsync);
+        var export = Item("標準Markdownに書き出す…", null, window.ExportAsync);
         var print = Item("印刷…", new(Key.P, KeyModifiers.Meta), window.PrintAsync);
         var undo = Item("元に戻す", new(Key.Z, KeyModifiers.Meta), () => window.Execute("undo"));
         var redo = Item("やり直す", new(Key.Z, KeyModifiers.Meta | KeyModifiers.Shift), () => window.Execute("redo"));
@@ -44,6 +46,23 @@ internal static class MainMenu
             Item("画像", null, () => window.Format("image")),
             Item("リンク", null, () => window.Format("link")),
             Item("コードブロック", null, () => window.Format("block"))
+        ];
+        // Kinoko Markdownの文書でだけ使う書式。
+        NativeMenuItem[][] styles =
+        [
+            [
+                Item("文字の書式…", null, () => window.Format("textStyle"))
+            ],
+            [
+                Item("セルの書式…", null, () => window.Format("cellStyle")),
+                Item("セルを結合…", null, () => window.Format("mergeCells")),
+                Item("セルの結合を解除", null, () => window.Format("splitCells")),
+                Item("表の列幅・行高・罫線…", null, () => window.Format("tableStyle")),
+                Item("表の書式を再適用・解除…", null, () => window.Format("restoreTable"))
+            ],
+            [
+                Item("ページ設定…", null, () => window.Format("pageSetup"))
+            ]
         ];
         var outline = Item("目次", null, window.ToggleOutline);
         outline.ToggleType = MenuItemToggleType.CheckBox;
@@ -64,9 +83,10 @@ internal static class MainMenu
 
         NativeMenu.SetMenu(window,
         [
-            Group("ファイル", create, open, recent, new NativeMenuItemSeparator(), close, save, saveAs, new NativeMenuItemSeparator(), print),
+            Group("ファイル", create, createKinoko, open, recent, new NativeMenuItemSeparator(), close, save, saveAs, export, new NativeMenuItemSeparator(), print),
             Group("編集", undo, redo, new NativeMenuItemSeparator(), cut, copy, paste, selectAll, new NativeMenuItemSeparator(), bold, italic, new NativeMenuItemSeparator(), search, replace),
             Group("挿入", inserts),
+            Group("書式", [.. styles.SelectMany((group, i) => i == 0 ? group : group.Prepend<NativeMenuItemBase>(new NativeMenuItemSeparator()))]),
             Group("表示", [outline, .. modes, new NativeMenuItemSeparator(), zoomIn, zoomOut, new NativeMenuItemSeparator(), nextTab]),
             Group("設定", theme, spacing),
             Group("ヘルプ", help)
@@ -77,13 +97,15 @@ internal static class MainMenu
         {
             var mode = window.SelectedTab?.Mode;
             bool busy = window.IsBusy;
-            create.IsEnabled = open.IsEnabled = recent.IsEnabled = close.IsEnabled = theme.IsEnabled = spacing.IsEnabled = help.IsEnabled = !busy;
+            create.IsEnabled = createKinoko.IsEnabled = open.IsEnabled = recent.IsEnabled = close.IsEnabled = theme.IsEnabled = spacing.IsEnabled = help.IsEnabled = !busy;
             // 閲覧中でも、検索欄の文字は編集できる。
             undo.IsEnabled = redo.IsEnabled = cut.IsEnabled = paste.IsEnabled = !busy && mode is not null && (mode != "閲覧" || window.IsTextBoxFocused);
             save.IsEnabled = saveAs.IsEnabled = print.IsEnabled = copy.IsEnabled = selectAll.IsEnabled = search.IsEnabled = replace.IsEnabled = outline.IsEnabled =
                 zoomIn.IsEnabled = zoomOut.IsEnabled = !busy && mode is not null;
+            export.IsEnabled = !busy && window.SelectedTab?.IsKinoko == true;
             outline.IsChecked = window.IsOutlineOpen;
             foreach (var item in inserts.Concat([bold, italic])) item.IsEnabled = !busy && mode == "リッチ編集";
+            foreach (var item in styles.SelectMany(group => group)) item.IsEnabled = !busy && mode == "リッチ編集" && window.SelectedTab!.IsKinoko;
             foreach (var item in modes)
             {
                 item.IsEnabled = !busy && mode is not null;

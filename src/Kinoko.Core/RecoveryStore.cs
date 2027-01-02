@@ -3,9 +3,12 @@ using System.Text.Json;
 
 namespace Kinoko.Core;
 
-/// <summary>異常終了時に戻す文書の内容。Stampは元ファイルが後で更新されたかの判断に使う。</summary>
+/// <summary>
+/// 異常終了時に戻す文書の内容。Stampは元ファイルが後で更新されたかの判断に使う。
+/// Formatは、形式を記録していなかった版のデータではnullになる。
+/// </summary>
 public sealed record RecoveryEntry(string Name, string? Path, DocumentEncoding Encoding, string? Stamp,
-    bool IsLossless, string Text, DateTimeOffset SavedAt);
+    bool IsLossless, string Text, DateTimeOffset SavedAt, DocumentFormat? Format = null);
 
 /// <summary>前回の異常終了で残った復元データ。読めない場合はEntryがnullになる。</summary>
 public sealed record RecoveryCandidate(string File, RecoveryEntry? Entry, string? Error);
@@ -104,7 +107,7 @@ public sealed class RecoveryStore : IDisposable
                 var saved = _saved.GetValueOrDefault(document, (Path.Combine(_folder, Guid.NewGuid().ToString("N") + Extension), null));
                 if (saved.Text == text) continue;
                 var entry = new RecoveryEntry(document.Name, document.Path, document.Encoding, document.Stamp,
-                    document.IsLossless, text, DateTimeOffset.Now);
+                    document.IsLossless, text, DateTimeOffset.Now, document.Format);
                 await Task.Run(() => Write(saved.File, entry));
                 _saved[document] = (saved.File, text);
             }

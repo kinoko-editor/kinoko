@@ -16,13 +16,21 @@ import { keepPlainUrls } from "./plain-url.js"
 import { escapeUnderlines, replaceBlocks } from "./blocks.js"
 import { isOpenFence, splitGap } from "./blank-lines.js"
 import { LineFormat, isolateLines } from "./line-format.js"
-import { TableCells, cellPlace, cellPosition, maxCells, pasteCells, textRange } from "./table-cells.js"
+import { TableCells, cellPlace, cellPosition, maxCells, parseCells, pasteCells, replaceTable, selectedCells, textRange } from "./table-cells.js"
+import { SettingError, readPage } from "./kinoko-settings.js"
+import { applyComment, buildTable, serializeTable, tablePart, withKinoko } from "./kinoko-table.js"
+import { KinokoText, TextLimits, encodeText, hasMarker, isPlainText, maskText, textPlacement } from "./kinoko-text.js"
+import { StyledTableKeys, createCommands } from "./kinoko-commands.js"
+import { describeLooks, readLooks } from "./kinoko-paste.js"
+import { ask } from "./kinoko-dialogs.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
   name: "protectedBlock", group: "block", atom: true,
-  addAttributes: () => ({ raw: { default: "", rendered: false } }),
-  renderHTML: ({ node }) => ["pre", { class: "protected", contenteditable: "false" }, node.attrs.raw]
+  addAttributes: () => ({ raw: { default: "", rendered: false }, reason: { default: null, rendered: false } }),
+  renderHTML: ({ node: { attrs: { raw, reason } } }) => ["pre", {
+    class: "protected", contenteditable: "false", ...reason && { "data-reason": `書式を保留中 · ${reason}` }
+  }, raw]
 })
 
 const localImage = Node.create({
@@ -98,8 +106,8 @@ const BoundedTaskList = TaskList.extend({
 
 const BoundedTableKit = TableKit.extend({
   addExtensions() {
-    return this.parent().map(extension => extension.name === "table"
-      ? extension.extend({ markdownTokenizer: boundTableStart(extension.config.markdownTokenizer) }) : extension)
+    return this.parent().map(extension => withKinoko(extension.name === "table"
+      ? extension.extend({ markdownTokenizer: boundTableStart(extension.config.markdownTokenizer) }) : extension))
   }
 })
 
@@ -108,7 +116,7 @@ const guard = Extension.create({
   addProseMirrorPlugins() {
     return [new Plugin({
       filterTransaction(transaction, state) {
-        if (!owner || !transaction.docChanged) return true
+        if (!owner || !transaction.docChanged || transaction.getMeta("kinoko")) return true
         const before = protectedNodes(state.doc)
         const after = protectedNodes(transaction.doc)
         const valid = before.length === after.length && before.every((node, i) => node === after[i])
@@ -132,6 +140,11 @@ document.body.append(status)
 let blocks = []
 let owner
 let sync
+let composed = null
+// .knmdの文書だけで、専用の書式を読む。leadは先頭にある文書の設定で、編集する本文には含めない。
+let isKinoko = false
+let lead = ""
+let page = null
 const editor = new Editor({
   element: document.body,
   extensions: [
@@ -139,7 +152,8 @@ const editor = new Editor({
       undoRedo: false, trailingNode: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false }
     }),
-    BoundedTableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard, LineFormat, TableCells
+    BoundedTableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard, LineFormat, TableCells,
+    KinokoText, TextLimits.configure({ notify }), StyledTableKeys.configure({ commands: () => commands })
   ],
   editorProps: {
     attributes: { "aria-label": "Markdown リッチ編集", spellcheck: "false" },
@@ -152,7 +166,7 @@ const editor = new Editor({
     },
     handlePaste: (_, event) => {
       event.preventDefault()
-      pasteText(event.clipboardData.getData("text/plain"))
+      pasteText(event.clipboardData.getData("text/plain"), event.clipboardData.getData("text/html"))
       return true
     }
   },
@@ -160,17 +174,56 @@ const editor = new Editor({
     if (!transaction.docChanged || !owner) return
     const next = []
     editor.state.doc.forEach(node => next.push(node))
-    const replaced = replaceBlocks(blocks, next, serializeBlock)
-    if (!replaced) return
-    blocks = replaced
-    sync(blocks.map(block => block.raw + block.gap).join(""))
+    const from = composed ?? blocks
+    const replaced = replaceBlocks(from, next, serializeBlock)
+    if (!replaced && from === blocks) return
+    blocks = replaced ?? from
+    sync(sourceText())
   }
 })
 keepPlainUrls(editor.markdown)
 
-function serializeBlock(node) {
+function sourceText() { return lead + blocks.map(block => block.raw + block.gap).join("") }
+
+const commands = createCommands(editor, {
+  notify,
+  text: sourceText,
+  page() {
+    if (!/^(?:---[ \t]*\n| {0,3}<!--[ \t]*kinoko-document\b)/.test(blocks[0].raw + "\n")) return page
+    notify("文書の先頭にFront Matterや読み取れない設定があるため、ページ設定を保存できません。")
+  },
+  setPage(next, comment) {
+    page = next
+    lead = comment && comment + (lead.slice(lead.indexOf("-->") + 3) || "\n\n")
+    sync(sourceText())
+  },
+  parse: parseSingle
+})
+
+// 1つのブロックの原文を読む。編集できない内容ならnullを返す。
+function parseSingle(raw) {
+  const { Lexer, defaults } = editor.markdown.instance
+  const tokens = new Lexer(defaults).blockTokens(raw)
+  const node = tokens.length === 1 ? parseBlock(tokens[0], raw) : null
+  return node && node.type !== "protectedBlock" ? editor.schema.nodeFromJSON(node) : null
+}
+
+function serialize(json) { return editor.markdown.serialize(json).replace(/^\n+|\n+$/g, "") }
+
+function serializeBlock(node, previous) {
   if (node.type.name === "protectedBlock") return node.attrs.raw
-  return editor.markdown.serialize(node.toJSON()).replace(/^\n+|\n+$/g, "")
+  if (node.type.name === "table" && isKinoko) {
+    // 保留していた表も、値が変わっていなければ原文を使う。
+    const held = previous?.node.type.name === "protectedBlock" && parseSingle(tablePart(previous.raw))
+    return serializeTable(node, serialize, held ? { node: held, raw: previous.raw } : previous)
+  }
+  return serialize(node.toJSON())
+}
+
+// 段落にある文字の書式は、目印に替えて読む。
+function parseText(raw) {
+  const encoded = isKinoko && hasMarker(raw) ? encodeText(raw) : null
+  return encoded?.text ? { ...editor.markdown.parse(encoded.text), count: encoded.count } : editor.markdown.parse(raw)
 }
 
 function parseBlock(token, raw) {
@@ -178,18 +231,24 @@ function parseBlock(token, raw) {
   const images = [...raw.matchAll(/!\[[^\[\]\n]*\]\(([^\s()<>:\\]+)\)/g)]
   const unsafeImage = images.length !== raw.split("![").length - 1 ||
     images.some(match => match[1].startsWith("/") || match[1].split("/").includes(".."))
-  const protect = () => ({ type: "protectedBlock", attrs: { raw } })
-  const checked = withoutTableBreaks(token, raw)
+  const protect = (reason = null) => ({ type: "protectedBlock", attrs: { raw, reason } })
+  const marked = isKinoko && token.type !== "code" && hasMarker(raw)
+  const encoded = marked && ["paragraph", "text"].includes(token.type) ? encodeText(raw) : null
+  if (encoded?.reason) return protect(encoded.reason)
+  const checked = withoutTableBreaks(token, encoded?.text.replace(/\uE010[^\uE011]*\uE011/g, "") ?? raw)
+  // コードの中の例は、設定として扱わない。
+  if (marked && !encoded && token.type !== "html" && token.type !== "blockquote" && !raw.includes("`")) return protect(textPlacement)
   if ((token.type !== "code" && unsafeImage) || ["html", "def"].includes(token.type) || /^(?:mermaid|math)$/i.test(token.lang ?? "") ||
       (token.type !== "code" && /<[/!a-zA-Z]|\[\^|\$|^:::/m.test(checked))) return protect()
 
   let content
   try {
-    content = editor.markdown.parse(raw).content
+    content = parseText(raw).content
   } catch {
     return protect()
   }
   if (content?.length !== 1) return protect()
+  if (encoded && !isPlainText(content[0], encoded.count)) return protect("文字の書式の中では、ほかのMarkdownの記法を使えません。")
   if (content[0].type === "localImage") return { type: "paragraph", content }
   // 書き戻すと構造が変わるリストや引用は、編集で原文を壊さないよう保護する。
   if (["list", "taskList", "blockquote"].includes(token.type)) {
@@ -199,30 +258,102 @@ function parseBlock(token, raw) {
   return content[0]
 }
 
-export function openRich(id, text, commit, cursor, reveal = true) {
+// 先頭の文書の設定と、続く空行1行を分ける。読み取れない設定は本文に残し、理由を付けて保護する。
+function readLead(text) {
+  const match = /^<!--[ \t]*kinoko-document\b([\s\S]*?)-->[ \t]*(?:\n(?:[ \t]*(?:\n|$))?|$)/.exec(text)
+  if (!match) return { lead: "", page: null }
+  try {
+    return { lead: match[0], page: readPage(match[1]) }
+  } catch {
+    return { lead: "", page: null }
+  }
+}
+
+const settingStart = /^ {0,3}<!--[ \t]*(kinoko-(?!text\b)[a-z]+)\b/
+
+// 専用の設定のコメントを読む。表の設定は、直前の表と1つのブロックにまとめる。
+function readSetting(kind, raw, gap, isFirst, content) {
+  const last = blocks.at(-1)
+  let reason = ""
+  if (!raw.includes("-->")) reason = `${kind}のコメントが閉じていません。`
+  else if (raw.slice(raw.indexOf("-->") + 3).trim()) reason = "コメントの後ろに文字があります。設定のコメントだけの行にしてください。"
+  else if (kind === "kinoko-document") {
+    reason = "文書の設定は、ファイルの先頭に書いてください。"
+    if (isFirst) {
+      try {
+        readPage(raw.slice(raw.indexOf(kind) + kind.length, raw.indexOf("-->")))
+      } catch (error) {
+        reason = error.message
+      }
+    }
+  } else if (kind !== "kinoko-table") reason = `対応していない種類の設定「${kind}」です。`
+  else if (!last?.isTable || !/^[ \t]*\n[ \t]*\n$/.test(last.gap)) reason = "対象の表がありません。表の直後に空行を1行置き、設定を書いてください。"
+  if (reason) {
+    blocks.push({ raw, gap })
+    content.push({ type: "protectedBlock", attrs: { raw, reason } })
+    return
+  }
+  Object.assign(last, { raw: last.raw + last.gap + raw, gap, isTable: false })
+  const table = content.at(-1)
+  if (table.type === "table") {
+    try {
+      const applied = applyComment(editor.schema.nodeFromJSON(table), tablePart(last.raw), raw)
+      reason = applied.reason
+      if (applied.grid) content[content.length - 1] = buildTable(applied.grid).toJSON()
+    } catch (error) {
+      if (!(error instanceof SettingError)) throw error
+      reason = error.message
+    }
+  }
+  if (reason || table.type !== "table") content[content.length - 1] = { type: "protectedBlock", attrs: { raw: last.raw, reason } }
+}
+
+// 同じ名前の表は、どちらの設定か決められないため、どちらにも書式を付けない。
+function holdRepeated(content) {
+  const names = content.map(node => node.attrs?.kinoko?.id)
+  names.forEach((id, i) => {
+    if (id && names.indexOf(id) !== names.lastIndexOf(id))
+      content[i] = { type: "protectedBlock", attrs: { raw: blocks[i].raw, reason: `表の名前「${id}」が重複しています。` } }
+  })
+}
+
+export function openRich(id, text, commit, cursor, reveal = true, kinoko = false) {
   document.querySelector("dialog[open]")?.close()
   owner = null
   notify("")
-  const front = text.match(/^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n+|$)/m)
+  composed = null
+  isKinoko = kinoko
+  ;({ lead, page } = kinoko ? readLead(text) : { lead: "", page: null })
+  text = text.slice(lead.length)
+  const front = lead ? null : text.match(/^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n+|$)/m)
   const prefix = front?.index === 0 ? front[0] : ""
   // 段落ごとの種類と原文だけを使うため、文書全体の行内の解析は行わない。
   const { Lexer, defaults } = editor.markdown.instance
-  const tokens = new Lexer(defaults).blockTokens(text.slice(prefix.length))
+  const masked = kinoko ? maskText(text) : text
+  const tokens = new Lexer(defaults).blockTokens(masked.slice(prefix.length))
   if (prefix) tokens.unshift({ type: "html", raw: prefix })
   const content = []
   blocks = []
   let offset = 0
   for (const token of tokens) {
-    if (!text.startsWith(token.raw, offset)) break
+    if (!masked.startsWith(token.raw, offset)) break
+    const source = text.slice(offset, offset + token.raw.length)
     offset += token.raw.length
     if (token.type === "space" && blocks.length) {
-      blocks.at(-1).gap += token.raw
+      blocks.at(-1).gap += source
       continue
     }
-    const raw = token.raw.trimEnd()
-    blocks.push({ raw, gap: token.raw.slice(raw.length) })
+    const raw = source.trimEnd()
+    const gap = source.slice(raw.length)
+    const kind = kinoko && token.type === "html" && settingStart.exec(raw)?.[1]
+    if (kind) {
+      readSetting(kind, raw, gap, !lead && offset === token.raw.length, content)
+      continue
+    }
+    blocks.push({ raw, gap, isTable: token.type === "table" })
     content.push(raw ? parseBlock(token, raw) : { type: "paragraph" })
   }
+  holdRepeated(content)
   if (offset !== text.length) {
     const raw = text.slice(offset)
     blocks.push({ raw, gap: "" })
@@ -258,9 +389,12 @@ export function openRich(id, text, commit, cursor, reveal = true) {
   editor.commands.focus(null, { scrollIntoView: reveal })
 }
 
+// 変換中は変換を始める前の原文と比べ、取り消したときに表の空白などが変わらないようにする。
+export function keepBlocks(isComposing) { composed = isComposing ? composed ?? blocks : null }
+
 // 前回のリッチ編集から原文が変わっていなければ、組み立て直さずに表示できる。
-export function hasRich(id, text) {
-  return owner === id && text === blocks.map(block => block.raw + block.gap).join("")
+export function hasRich(id, text, kinoko) {
+  return owner === id && kinoko === isKinoko && text === sourceText()
 }
 
 // 表示していない間は本文を手放し、次に表示するときに原文から組み立て直す。
@@ -289,7 +423,7 @@ function countLines(text) {
 
 export function richAnchors() {
   const anchors = []
-  let line = 0
+  let line = countLines(lead)
   let position = 0
   // nodeDOMは毎回先頭から探すため、長い文書では並び順で対応する要素を使う。
   const elements = editor.view.dom.children
@@ -298,7 +432,8 @@ export function richAnchors() {
   for (const [i, { raw, gap, node }] of blocks.entries()) {
     const box = (direct ? elements[i] : editor.view.nodeDOM(position))?.getBoundingClientRect?.()
     const lines = countLines(raw)
-    if (box) anchors.push([line, box.top + scrolled], [line + lines + 1, box.bottom + scrolled])
+    const shown = node.attrs.kinoko ? countLines(tablePart(raw)) : lines
+    if (box) anchors.push([line, box.top + scrolled], [line + shown + 1, box.bottom + scrolled])
     line += lines + countLines(gap)
     position += node.nodeSize
   }
@@ -323,10 +458,18 @@ function mapInBlock({ raw, node }, offset) {
   if (node.type.name === "protectedBlock" || raw.length > maxMappedBlock || raw.includes(marker)) return null
   let parsed
   try {
-    const content = editor.markdown.parse(raw.slice(0, offset) + marker + raw.slice(offset)).content
+    const text = node.attrs.kinoko ? tablePart(raw) : raw
+    if (offset > text.length) return null
+    const content = parseText(text.slice(0, offset) + marker + text.slice(offset)).content
     if (content?.length !== 1) return null
-    parsed = editor.schema.nodeFromJSON(content[0])
-    if (!editor.schema.nodeFromJSON(withoutMarker(content[0])).eq(node)) return null
+    const create = json => {
+      const created = editor.schema.nodeFromJSON(json)
+      if (!node.attrs.kinoko) return created
+      const { grid } = applyComment(created, text, raw.slice(text.length).trim(), false)
+      return buildTable({ ...grid, comment: node.attrs.kinoko.comment })
+    }
+    parsed = create(content[0])
+    if (!create(withoutMarker(content[0])).eq(node)) return null
   } catch {
     // 目印で構文が崩れる位置は対応なしとし、呼び出し元で近い位置を探す。
     return null
@@ -340,7 +483,7 @@ function mapInBlock({ raw, node }, offset) {
 }
 
 export function toRich(offset) {
-  let start = 0
+  let start = lead.length
   let position = 0
   for (const [i, block] of blocks.entries()) {
     const length = block.raw.length + block.gap.length
@@ -362,10 +505,11 @@ export function toRich(offset) {
 export function toSource(position) {
   const $position = editor.state.doc.resolve(position)
   const index = $position.index(0)
-  const start = blocks.slice(0, index).reduce((sum, block) => sum + block.raw.length + block.gap.length, 0)
+  const start = blocks.slice(0, index).reduce((sum, block) => sum + block.raw.length + block.gap.length, lead.length)
   const block = blocks[index]
   if (!block || !$position.depth) return start
-  const { raw, node } = block
+  const { node } = block
+  const raw = node.attrs.kinoko ? tablePart(block.raw) : block.raw
   const inside = position - $position.before(1)
   const before = node.textBetween(0, inside - 1)
   let guess = 0
@@ -445,25 +589,76 @@ function editLink(image = false) {
   dialog.showModal()
 }
 
-function pasteText(text) {
+// 表計算ソフトの表を.knmdの文書に貼り付けるときは、引き継げる書式を示して選べるようにする。取り消した場合はnull。
+async function chooseLooks(text, html) {
+  const looks = isKinoko && html ? readLooks(html, text) : null
+  if (!looks) return {}
+  const { doc, selection } = editor.state
+  const area = selectedCells(editor.state)
+  // 空の段落に貼り付けた場合は、新しい表にする。
+  const isNew = !area && selection.empty && selection.$from.depth === 1 && !selection.$from.parent.content.size && looks.styles[0].length > 1
+  if (!area && !isNew) return {}
+  const fillsTable = isNew || area.left === 0 && area.map.width <= looks.styles[0].length
+  const summary = describeLooks(looks, isNew || area.top === 0, fillsTable)
+  if (!summary) return { isNew }
+  const { kept, missing } = summary
+  const result = await ask({
+    title: kept.length ? "書式も貼り付けますか？" : "値だけを貼り付けますか？",
+    messages: [
+      ...kept.length ? [`引き継ぐ書式：${kept.join("、")}`] : [],
+      ...missing.length ? [`引き継がない書式：${missing.join("、")}`] : [],
+      "数式や日付の形式は引き継がず、表示されていた文字を貼り付けます。"
+    ],
+    actions: [...kept.length ? [["書式も貼り付ける", "looks"]] : [], ["値だけ貼り付ける", "values"]]
+  })
+  if (!result || editor.state.doc !== doc) return null
+  return { isNew, looks: result.action === "looks" ? looks : undefined }
+}
+
+function emptyTable(rows, columns) {
+  const { schema } = editor
+  const row = type => schema.nodes.tableRow.create(null, Array.from({ length: columns }, () => schema.nodes[type].createAndFill()))
+  return schema.nodes.table.create(null, Array.from({ length: rows }, (_, r) => row(r ? "tableCell" : "tableHeader")))
+}
+
+async function pasteText(text, html) {
   if (!text) return
   notify("")
-  const { state, view } = editor
-  const pasted = pasteCells(state, text)
+  const choice = await chooseLooks(text, html)
+  if (!choice) return
+  const { view } = editor
+  let { state } = editor
+  const values = choice.isNew && parseCells(text)
+  // 新しい表に値を入れるところまでを、1回の変更にまとめる。
+  const added = values && values.length * values[0].length <= maxCells &&
+    replaceTable(state.tr, state.selection.$from.before(1), state.selection.$from.parent, emptyTable(Math.max(2, values.length), values[0].length), [0, 0])
+  if (added) state = state.apply(added)
+  let pasted = pasteCells(state, text, choice.looks, commands.createId)
+  if (added && pasted?.transaction) {
+    const { tr } = view.state
+    for (const step of [...added.steps, ...pasted.transaction.steps]) tr.step(step)
+    const { from } = pasted.transaction.selection
+    pasted = { transaction: tr.setSelection(Selection.near(tr.doc.resolve(from))) }
+  }
+  if (pasted?.merged) {
+    notify("結合したセルに重なるため、貼り付けませんでした。先に結合を解除するか、ほかの範囲を選んでください。")
+    return
+  }
   if (pasted?.tooLarge) {
     notify(`表が${maxCells.toLocaleString("ja-JP")}セルを超えるため、貼り付けませんでした。範囲を分けて貼り付けてください。`)
     return
   }
-  view.dispatch((pasted?.transaction ?? state.tr.insertText(text)).scrollIntoView())
+  view.dispatch((pasted?.transaction ?? view.state.tr.insertText(text)).scrollIntoView())
 }
 
-export function format(action, text) {
+export function format(action, text, html) {
   notify("")
   editor.view.focus()
+  if (commands.run(action, isKinoko)) return
   if (/^(?:h[1-6]|bullet|ordered|task|quote|block)$/.test(action)) isolateLines(editor)
   const chain = editor.chain()
   switch (action) {
-    case "paste": pasteText(text); return
+    case "paste": pasteText(text, html); return
     case "bold": chain.toggleBold(); break
     case "italic": chain.toggleItalic(); break
     case "strike": chain.toggleStrike(); break

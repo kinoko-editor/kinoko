@@ -64,7 +64,8 @@ internal sealed class ViewerPane : WebPane, ISearchSurface
     }
 
     /// <summary>印刷の直前に、表の行がページの境目で切れないように組み替える。</summary>
-    public Task PrepareTablesAsync() => InvokeScript($"{{ {ReadScript("print-tables.js")} }} null");
+    public Task PrepareTablesAsync(double pageHeight) =>
+        InvokeScript(FormattableString.Invariant($"window.kinokoPageHeight={pageHeight};{{ {ReadScript("print-tables.js")} }} null"));
 
     private async Task MoveToAsync(double line) =>
         _position = (line, await RunPositionAsync($"scrollTo(0, topAt(anchors, {line.ToString("R", CultureInfo.InvariantCulture)}))"));

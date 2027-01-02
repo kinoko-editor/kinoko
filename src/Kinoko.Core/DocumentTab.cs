@@ -8,22 +8,27 @@ public sealed class DocumentTab : INotifyPropertyChanged
     public DocumentTab(Document document)
     {
         Document = document;
+        bool isKinoko = IsKinoko;
         document.Changed += () =>
         {
             PropertyChanged?.Invoke(this, new(nameof(Name)));
             PropertyChanged?.Invoke(this, new(nameof(Status)));
             PropertyChanged?.Invoke(this, new(nameof(Details)));
+            if (isKinoko == IsKinoko) return;
+            isKinoko = IsKinoko;
+            PropertyChanged?.Invoke(this, new(nameof(IsKinoko)));
         };
     }
 
     public Document Document { get; }
     public Guid Id { get; private set; } = Guid.NewGuid();
     public bool IsDirty => Document.IsDirty;
+    public bool IsKinoko => Document.Format == DocumentFormat.Kinoko;
     public string Name => IsDirty ? "● " + Document.Name : Document.Name;
     public string Source => Document.Text;
     public string? FilePath => Document.Path;
     public string Status => IsDirty ? "未保存" : FilePath is null ? "新規文書" : "保存済み";
-    public string Details => $"{GetEncodingName(Document.Encoding)}　│　{GetLineBreakName(Source)}　│　{Source.Replace("\r", "").Replace("\n", "").Length} 文字　{Source.ReplaceLineEndings("\n").Count(c => c == '\n') + 1} 行";
+    public string Details => $"{(IsKinoko ? "Kinoko Markdown　│　" : "")}{GetEncodingName(Document.Encoding)}　│　{GetLineBreakName(Source)}　│　{Source.Replace("\r", "").Replace("\n", "").Length} 文字　{Source.ReplaceLineEndings("\n").Count(c => c == '\n') + 1} 行";
     public string Mode { get; set; } = "リッチ編集";
 
     /// <summary>画面上端に表示している原文の行（0始まり、端数は行内の位置）。</summary>

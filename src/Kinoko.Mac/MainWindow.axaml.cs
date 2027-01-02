@@ -25,7 +25,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _workflow = new DocumentWorkflow(this);
+        _workflow = new DocumentWorkflow(this, new Kinoko.Markdown.KinokoMarkup());
         _diagrams = new DiagramRenderer(DiagramHost);
         DataContext = _model;
         Editor.Edited += (id, source) =>
@@ -62,6 +62,7 @@ public partial class MainWindow : Window
     public DocumentTab? SelectedTab => Tabs.SelectedItem as DocumentTab;
 
     public void CreateTab() => AddTab(_model.CreateTab());
+    public void CreateKinokoTab() => AddTab(_model.CreateTab(DocumentFormat.Kinoko));
 
     public void AddTab(DocumentTab tab)
     {
@@ -282,7 +283,7 @@ public partial class MainWindow : Window
     {
         string source = tab.Source;
         var directory = Path.GetDirectoryName(tab.FilePath);
-        var html = await RenderAsync(source, directory, dark);
+        var html = await RenderAsync(source, directory, dark, tab.Document.Format);
         if (revision != _revision) return;
         await Viewer.DisplayAsync(html, tab.TopLine);
         if (revision != _revision) return;

@@ -26,12 +26,12 @@ public static class MarkdownOutline
     internal static int GetLine(Block block, string source) =>
         block is HeadingBlock { IsSetext: true } ? source.AsSpan(0, block.Span.Start).Count('\n') : block.Line;
 
-    private static string GetText(Inline? inline) => inline switch
+    internal static string GetText(Inline? inline) => inline switch
     {
         LiteralInline literal => literal.Content.ToString(),
         CodeInline code => code.Content,
         HtmlEntityInline entity => entity.Transcoded.ToString(),
-        LineBreakInline => " ",
+        LineBreakInline or TableLineBreak => " ",
         ContainerInline container => string.Concat(container.Select(GetText)),
         _ => ""
     };

@@ -8,7 +8,7 @@ import { source, lineBreaks } from "./line-breaks.js"
 
 import {
   openRich, hasRich, releaseRich, richElement, focusRich, richPosition, richAnchors, selectRich, toRich, toSource, format, updateSource,
-  richDocument, richSegments, richRange, replaceRich
+  keepBlocks, richDocument, richSegments, richRange, replaceRich
 } from "./rich.js"
 import { paint, reveal } from "./dom-search.js"
 import { darkHighlight } from "./dark-highlight.js"
@@ -41,6 +41,7 @@ function createState(text) {
 }
 
 let rich = false
+let kinoko = false
 // 両編集画面の対応する選択範囲。変更がなければ変換せずそのまま復元する。
 const links = new Map()
 let current
@@ -70,6 +71,7 @@ function discardComposition() {
 document.addEventListener("compositionstart", () => {
   if (!rich && !beforeComposition) beforeComposition = { id: current, state: view.state }
   composing = true
+  if (rich) keepBlocks(true)
   host.postMessage({ composing: true })
 })
 document.addEventListener("compositionend", () => {
@@ -85,7 +87,10 @@ document.addEventListener("compositionend", () => {
     host.postMessage({ composing: false })
   }, 0)
   // ソース編集の部品が、変換の終わりを本文へ反映するのを待つ。
-  setTimeout(discardComposition, 80)
+  setTimeout(() => {
+    discardComposition()
+    if (!composing) keepBlocks(false)
+  }, 80)
 })
 
 function rememberRich() {
@@ -101,10 +106,10 @@ function restoreRich() {
   const link = links.get(current)
   const known = link?.doc === doc && link.source.eq(selection)
   const text = doc.toString()
-  if (hasRich(current, text)) {
+  if (hasRich(current, text, kinoko)) {
     if (known) selectRich(link.from, link.to)
     focusRich()
-  } else openRich(current, text, commitRich, known ? link : undefined, false)
+  } else openRich(current, text, commitRich, known ? link : undefined, false, kinoko)
   if (!known) selectRich(toRich(selection.main.from), toRich(selection.main.to))
   links.set(current, { doc, source: selection, ...richPosition() })
 }
@@ -244,11 +249,12 @@ window.kinokoSpacing = spacing => {
   if (position) restoreLine(position.line)
 }
 
-function show({ id, text, dark, spacing, rich: requested, line, caret }) {
+function show({ id, text, dark, spacing, rich: requested, kinoko: isKinoko = false, line, caret }) {
   applySpacing(spacing)
-  const reload = current !== id || rich !== requested
+  const reload = current !== id || rich !== requested || rich && kinoko !== isKinoko
   if (rich && current && reload) rememberRich()
   rich = requested
+  kinoko = isKinoko
   if (current !== id) {
     if (current) states.set(current, view.state)
     current = id
@@ -291,7 +297,11 @@ host.addEventListener("message", ({ data }) => {
     return
   }
   if (!current || composing) return
+  // 書式などの入力画面を開いている間は、後ろの本文を変えない。
+  const dialog = document.querySelector("dialog[open]")
+  if (dialog && data.action !== "release") return
   if (data.action === "release") {
+    dialog?.close()
     if (rich) rememberRich()
     rich = false
     releaseRich()
@@ -301,11 +311,11 @@ host.addEventListener("message", ({ data }) => {
     if (data.action === "undo" || data.action === "redo") {
       const selection = richPosition()
       if ((data.action === "undo" ? undo : redo)(view))
-        openRich(current, view.state.doc.toString(), commitRich, selection)
+        openRich(current, view.state.doc.toString(), commitRich, selection, true, kinoko)
     } else if (data.action === "copy") {
       focusRich()
       document.execCommand("copy")
-    } else format(data.action, data.text)
+    } else format(data.action, data.text, data.html)
     return
   }
   view.focus()
@@ -329,7 +339,7 @@ window.addEventListener("keydown", event => {
     event.stopImmediatePropagation()
     const selection = richPosition()
     const command = event.code === "KeyY" || event.shiftKey ? redo : undo
-    if (command(view)) openRich(current, view.state.doc.toString(), commitRich, selection)
+    if (command(view)) openRich(current, view.state.doc.toString(), commitRich, selection, true, kinoko)
     return
   }
   if (event.ctrlKey && !event.altKey && event.code === "KeyS") {
