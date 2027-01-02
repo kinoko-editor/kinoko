@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia.Platform;
 using Kinoko.Core;
 using Kinoko.Markdown;
 
@@ -11,6 +12,7 @@ internal sealed class EditorPane : WebPane, ISearchSurface
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<Guid, string?> _opened = [];
     private Task? _start;
+    private int _lostClicks;
 
     public event Action<Guid, string>? Edited;
     public event Action<bool>? CompositionChanged;
@@ -76,9 +78,26 @@ internal sealed class EditorPane : WebPane, ISearchSurface
     /// <summary>リッチ編集の書式を変える。操作バーから選んだ場合は、本文に戻ってから変える。</summary>
     public async Task FormatAsync(string action)
     {
+        await WaitForClicksAsync();
         await InvokeScript("window.kinokoHold(); null");
         Focus();
         await InvokeScript($"window.kinokoFormat({JsonSerializer.Serialize(new { action })}); null");
+    }
+
+    /// <summary>先に押したクリックが本文に届くまで待つ。本文の処理が遅れると、命令がクリックを追い越し、前の位置の書式を変えるため。</summary>
+    private async Task WaitForClicksAsync()
+    {
+        if (TryGetPlatformHandle() is not IAppleWKWebViewPlatformHandle handle) return;
+        int missing = 0;
+        // スクロールバーなど、本文に届かないクリックもある。命令が何度か往復しても届かなければ、待つのをやめる。
+        for (int i = 0; i < 10; i++)
+        {
+            if (i > 0) await Task.Delay(10);
+            missing = NativeApp.GetClickCount(handle.WKWebView) - _lostClicks - (await EvaluateAsync("window.kinokoClicks")).GetInt32();
+            if (missing <= 0) break;
+        }
+        // 数が食い違ったままだと次のクリックを待てないので、ここでそろえる。
+        _lostClicks += missing;
     }
 
     public Task SetSpacingAsync(DocumentSpacing spacing) =>
