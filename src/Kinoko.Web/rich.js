@@ -16,6 +16,7 @@ import { keepPlainUrls } from "./plain-url.js"
 import { escapeUnderlines, replaceBlocks } from "./blocks.js"
 import { isOpenFence, splitGap } from "./blank-lines.js"
 import { LineFormat, isolateLines } from "./line-format.js"
+import { TableCells, cellPlace, cellPosition, maxCells, pasteCells, textRange } from "./table-cells.js"
 
 // 読み取り専用ブロックの原文はHTMLとして解釈しない。
 const protectedBlock = Node.create({
@@ -138,7 +139,7 @@ const editor = new Editor({
       undoRedo: false, trailingNode: false,
       link: { openOnClick: false, autolink: false, linkOnPaste: false }
     }),
-    BoundedTableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard, LineFormat
+    BoundedTableKit, BoundedTaskList, NestedTaskItem, Markdown, localImage, protectedBlock, guard, LineFormat, TableCells
   ],
   editorProps: {
     attributes: { "aria-label": "Markdown リッチ編集", spellcheck: "false" },
@@ -250,7 +251,10 @@ export function openRich(id, text, commit, cursor, reveal = true) {
   editor.state.doc.forEach((node, _, i) => { blocks[i].node = node })
   owner = id
   sync = commit
-  if (cursor) editor.commands.setTextSelection(cursor)
+  if (cursor) {
+    const position = cursor.cell && cellPosition(editor.state.doc, cursor.cell)
+    selectRich(position ?? cursor.from, position ?? cursor.to)
+  }
   editor.commands.focus(null, { scrollIntoView: reveal })
 }
 
@@ -267,8 +271,7 @@ export function releaseRich() {
 }
 
 export function richPosition() {
-  const { from, to } = editor.state.selection
-  return { from, to }
+  return { ...textRange(editor.state.selection), cell: cellPlace(editor.state) }
 }
 
 export function selectRich(from, to) {
@@ -444,8 +447,14 @@ function editLink(image = false) {
 
 function pasteText(text) {
   if (!text) return
+  notify("")
   const { state, view } = editor
-  view.dispatch(state.tr.insertText(text).scrollIntoView())
+  const pasted = pasteCells(state, text)
+  if (pasted?.tooLarge) {
+    notify(`表が${maxCells.toLocaleString("ja-JP")}セルを超えるため、貼り付けませんでした。範囲を分けて貼り付けてください。`)
+    return
+  }
+  view.dispatch((pasted?.transaction ?? state.tr.insertText(text)).scrollIntoView())
 }
 
 export function format(action, text) {
