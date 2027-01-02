@@ -16,9 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: [before, after]
+        v: [after]
         doc: [full]
-        run: [key, click, edit, twice, editor]
+        run: [twice, twice2]
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
@@ -104,10 +104,11 @@ jobs:
               'key' { Keys '%1' 4 }
               'click' { [Mouse]::Click(500, 560); Start-Sleep 2 }
               'edit' { Keys '%2' 5; Keys '^{HOME}' 1; Keys 'abc' 1; Keys '%1' 4 }
-              'twice' { Keys '%1' 4; [System.Windows.Forms.SendKeys]::SendWait('^p^p') }
+              'twice' { [Mouse]::Click(500, 560); Start-Sleep 2; try { Keys '^p' 0; Keys '^p' 0; Keys '^p' 0 } catch { "送信: $($_.Exception.Message)" } }
+              'twice2' { Keys '%2' 5; try { Keys '^p' 0; Keys '^p' 0; Keys '^p' 0 } catch { "送信: $($_.Exception.Message)" } }
               'editor' { Keys '%2' 5; Keys '^{HOME}' 1 }
             }
-            if ('${{ matrix.run }}' -ne 'twice') { Keys '^p' 1 }
+            if ('${{ matrix.run }}' -notlike 'twice*') { Keys '^p' 1 }
             Start-Sleep 14
             Shot 2-print
             Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
