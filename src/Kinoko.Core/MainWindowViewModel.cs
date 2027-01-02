@@ -26,13 +26,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public double BodySize => Zoom * 0.16;
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public DocumentTab CreateTab()
+    public DocumentTab CreateTab(DocumentFormat format = DocumentFormat.Markdown)
     {
         if (Tabs.Count == 0) _number = 0;
         string name;
         // 復元した新規文書と同じ名前を付けない。
         do name = $"無題 {++_number}";
         while (Tabs.Any(tab => tab.Document.Name == name));
-        return new DocumentTab(new Document(name));
+        return new DocumentTab(new Document(name, format));
     }
 }

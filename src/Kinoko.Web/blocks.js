@@ -23,7 +23,7 @@ export function replaceBlocks(blocks, nodes, serialize) {
   const previous = old.length === changed.length ? old : []
   const gapAfter = (node, block) => isBlank(node) ? "\n" : block && !isBlank(block.node) && block.gap || "\n\n"
   const replacement = changed.map((node, i) => previous[i]?.node.eq(node) ? previous[i] : {
-    node, raw: serialize(node), gap: gapAfter(node, previous[i])
+    node, raw: serialize(node, previous[i]), gap: gapAfter(node, previous[i])
   })
 
   const last = head.at(-1)

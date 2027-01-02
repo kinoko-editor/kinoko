@@ -79,14 +79,16 @@ public partial class MainWindow
         var directory = Path.GetDirectoryName(tab.FilePath);
         await MainMenu.WaitForHighlightAsync();
         Reopen();
-        await new PrintDialog(tab.Document.Name, directory, layout => RenderAsync(source, directory, false, layout)).ShowDialog(this);
+        var format = tab.Document.Format;
+        await new PrintDialog(tab.Document.Name, directory, MarkdownPreview.GetPage(source, format),
+            layout => RenderAsync(source, directory, false, format, layout)).ShowDialog(this);
     });
 
-    private async Task<string> RenderAsync(string source, string? directory, bool dark, PrintLayout? print = null)
+    private async Task<string> RenderAsync(string source, string? directory, bool dark, DocumentFormat format, PrintLayout? print = null)
     {
         var spacing = _spacing;
         var codes = await Task.Run(() => MarkdownPreview.GetDiagrams(source));
         var diagrams = await _diagrams.RenderAsync(codes, dark);
-        return await Task.Run(() => MacStyle.ApplyTo(MarkdownPreview.Render(source, directory, dark, print is null, print, diagrams, spacing)));
+        return await Task.Run(() => MacStyle.ApplyTo(MarkdownPreview.Render(source, directory, dark, print is null, print, diagrams, spacing, format)));
     }
 }

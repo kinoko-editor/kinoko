@@ -7,10 +7,9 @@ using static Kinoko.Mac.NativeApp;
 
 namespace Kinoko.Mac;
 
-/// <summary>印刷用の文書を、WebKitの印刷機能でA4のPDFにする。印刷は、そのPDFをmacOS標準の印刷画面へ渡す。</summary>
+/// <summary>印刷用の文書を、WebKitの印刷機能でPDFにする。印刷は、そのPDFをmacOS標準の印刷画面へ渡す。</summary>
 internal static partial class PdfPrinter
 {
-    private const double Margin = 16 / 25.4 * 72, ShortSide = 210 / 25.4 * 72, LongSide = 297 / 25.4 * 72;
     private const double NumberSize = 9;
     private const string Library = "/usr/lib/libobjc.dylib";
     private const string Graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
@@ -23,9 +22,14 @@ internal static partial class PdfPrinter
     private static nint _listener;
 
     /// <summary>印刷する範囲の幅。表の列の幅を、印刷と同じ幅で測るために使う。単位はWeb画面の点。</summary>
-    public static double GetContentWidth(PrintLayout layout) => (GetPaper(layout).Width - Margin * 2) / 72 * 96;
+    public static double GetContentWidth(PrintLayout layout) => (layout.PaperMm.Width - layout.MarginMm[1] - layout.MarginMm[3]) / 25.4 * 96;
 
-    public static Size GetPaper(PrintLayout layout) => layout.Landscape ? new(LongSide, ShortSide) : new(ShortSide, LongSide);
+    /// <summary>印刷する範囲の高さ。1ページに収まらない結合を分けるために使う。単位はWeb画面の点。</summary>
+    public static double GetContentHeight(PrintLayout layout) => (layout.PaperMm.Height - layout.MarginMm[0] - layout.MarginMm[2]) / 25.4 * 96;
+
+    public static Size GetPaper(PrintLayout layout) => new(ToPoints(layout.PaperMm.Width), ToPoints(layout.PaperMm.Height));
+
+    private static double ToPoints(int millimeters) => millimeters / 25.4 * 72;
 
     /// <summary>paneに表示済みの文書をPDFにする。windowはpaneを置いたウインドウ。</summary>
     public static async Task CreateAsync(WebPane pane, nint window, PrintLayout layout, string path)
@@ -35,7 +39,7 @@ internal static partial class PdfPrinter
         {
             if (!await RunAsync(StartCreating(pane, layout, raw), window).WaitAsync(Limit) || CountPages(raw) == 0)
                 throw new IOException("PDFを作成できませんでした。");
-            if (layout.PageNumbers) AddNumbers(raw, path);
+            if (layout.PageNumbers) AddNumbers(raw, path, ToPoints(layout.MarginMm[2]));
             else File.Move(raw, path, true);
         }
         finally
@@ -52,7 +56,7 @@ internal static partial class PdfPrinter
         var document = SendMessage(SendMessage(GetClass("PDFDocument"), GetSelector("alloc")), GetSelector("initWithURL:"), CreateUrl(path));
         if (document == 0) throw new IOException("作成したPDFを読み込めません。");
         // PDFの余白を二重に付けないよう、用紙いっぱいに印刷する。
-        var information = CreateInformation(layout, 0);
+        var information = CreateInformation(layout, [0, 0, 0, 0]);
         var operation = CreateOperation(document, GetSelector("printOperationForPrintInfo:scalingMode:autoRotate:"), information, 0, false);
         SendMessage(operation, GetSelector("setJobTitle:"), CreateString(title));
         SendMessage(information, GetSelector("release"));
@@ -64,7 +68,7 @@ internal static partial class PdfPrinter
     {
         var view = (pane.TryGetPlatformHandle() as IAppleWKWebViewPlatformHandle)?.WKWebView ?? throw new InvalidOperationException("印刷用の画面を準備できません。");
         SetFlag(SendMessage(SendMessage(view, GetSelector("configuration")), GetSelector("preferences")), GetSelector("setShouldPrintBackgrounds:"), true);
-        var information = CreateInformation(layout, Margin);
+        var information = CreateInformation(layout, layout.MarginMm);
         SendMessage(information, GetSelector("setJobDisposition:"), GetConstant("AppKit", "NSPrintSaveJob"));
         SendPair(SendMessage(information, GetSelector("dictionary")), GetSelector("setObject:forKey:"), CreateUrl(path), GetConstant("AppKit", "NSPrintJobSavingURL"));
         var operation = SendMessage(view, GetSelector("printOperationWithPrintInfo:"), information);
@@ -104,13 +108,14 @@ internal static partial class PdfPrinter
     [UnmanagedCallersOnly]
     private static void OnFinished(nint self, nint selector, nint operation, byte success, nint context) => _running?.TrySetResult(success != 0);
 
-    private static nint CreateInformation(PrintLayout layout, double margin)
+    private static nint CreateInformation(PrintLayout layout, IReadOnlyList<int> marginMm)
     {
         var information = SendMessage(SendMessage(GetClass("NSPrintInfo"), GetSelector("alloc")), GetSelector("init"));
         var paper = GetPaper(layout);
         SetSize(information, GetSelector("setPaperSize:"), new() { Width = paper.Width, Height = paper.Height });
         SendMessage(information, GetSelector("setOrientation:"), layout.Landscape ? 1 : 0);
-        foreach (var side in new[] { "Top", "Bottom", "Left", "Right" }) SetNumber(information, GetSelector($"set{side}Margin:"), margin);
+        string[] sides = ["Top", "Right", "Bottom", "Left"];
+        for (int i = 0; i < sides.Length; i++) SetNumber(information, GetSelector($"set{sides[i]}Margin:"), ToPoints(marginMm[i]));
         SetFlag(information, GetSelector("setHorizontallyCentered:"), false);
         SetFlag(information, GetSelector("setVerticallyCentered:"), false);
         return information;
@@ -159,7 +164,7 @@ internal static partial class PdfPrinter
     }
 
     // WebKitは書式で指定した余白のページ番号を出さないため、できたPDFに書き加える。
-    private static void AddNumbers(string source, string target)
+    private static void AddNumbers(string source, string target, double margin)
     {
         var document = OpenPdf(CreateUrl(source));
         var box = GetBox(GetPage(document, 1), 0);
@@ -179,7 +184,7 @@ internal static partial class PdfPrinter
             DrawPdfPage(context, page);
             var text = SendPair(SendMessage(GetClass("NSAttributedString"), GetSelector("alloc")), GetSelector("initWithString:attributes:"), CreateString(number.ToString()), style);
             var line = CreateLine(text);
-            MoveText(context, (box.Width - MeasureLine(line, 0, 0, 0)) / 2, (Margin - NumberSize) / 2);
+            MoveText(context, (box.Width - MeasureLine(line, 0, 0, 0)) / 2, Math.Max(2, (margin - NumberSize) / 2));
             DrawLine(line, context);
             ReleaseObject(line);
             SendMessage(text, GetSelector("release"));

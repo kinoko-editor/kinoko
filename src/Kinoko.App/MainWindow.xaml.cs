@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _workflow = new DocumentWorkflow(this);
+        _workflow = new DocumentWorkflow(this, new KinokoMarkup());
         DataContext = _model;
         InitializeSearch();
         InitializeRequests();
@@ -207,7 +207,10 @@ public partial class MainWindow : Window
         try
         {
             if (action == "paste" && !Clipboard.ContainsText()) return;
-            _editor.Execute(action, action == "paste" ? Clipboard.GetText() : null);
+            if (action != "paste") _editor.Execute(action);
+            // 表計算ソフトの書式は、専用の書式を使える文書だけで読み取る。
+            else _editor.Execute(action, Clipboard.GetText(),
+                Tabs.SelectedItem is DocumentTab { IsKinoko: true } && Clipboard.ContainsText(TextDataFormat.Html) ? Clipboard.GetText(TextDataFormat.Html) : null);
         }
         catch (System.Runtime.InteropServices.COMException ex)
         {
@@ -268,7 +271,7 @@ public partial class MainWindow : Window
             if (revision != _revision || !IsLoaded) return;
             var dark = _dark;
             string source = tab.Source;
-            string html = await RenderAsync(source, Path.GetDirectoryName(tab.FilePath), dark);
+            string html = await RenderAsync(source, Path.GetDirectoryName(tab.FilePath), dark, tab.Document.Format);
             if (revision != _revision || !IsLoaded) return;
             _viewer ??= new MarkdownViewer();
             PreviewHost.Content = _viewer;
@@ -295,12 +298,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<string> RenderAsync(string source, string? directory, bool dark, PrintLayout? print = null)
+    private async Task<string> RenderAsync(string source, string? directory, bool dark, DocumentFormat format, PrintLayout? print = null)
     {
         var spacing = _spacing;
         var codes = await Task.Run(() => MarkdownPreview.GetDiagrams(source));
         var diagrams = await _diagrams.RenderAsync(codes, dark);
-        return await Task.Run(() => MarkdownPreview.Render(source, directory, dark, print is null, print, diagrams, spacing));
+        return await Task.Run(() => MarkdownPreview.Render(source, directory, dark, print is null, print, diagrams, spacing, format));
     }
 
     // 未保存の変更を含む現在の内容を、配色にかかわらず白背景で出力する。
@@ -310,7 +313,9 @@ public partial class MainWindow : Window
         if (_composing || Tabs.SelectedItem is not DocumentTab tab || OwnedWindows.OfType<PrintDialog>().Any()) return;
         string source = tab.Source;
         var directory = Path.GetDirectoryName(tab.FilePath);
-        new PrintDialog(this, tab.Document.Name, directory, layout => RenderAsync(source, directory, false, layout)).ShowDialog();
+        var format = tab.Document.Format;
+        new PrintDialog(this, tab.Document.Name, directory, MarkdownPreview.GetPage(source, format),
+            layout => RenderAsync(source, directory, false, format, layout)).ShowDialog();
     });
 
     // 大きな文書の受け渡しで使った文字列は、次の回収まで数十MB残り続ける。操作が落ち着いてから返す。
@@ -345,6 +350,8 @@ public partial class MainWindow : Window
     {
         AddTab(_model.CreateTab());
     }
+
+    private void NewKinokoTab(object sender, RoutedEventArgs e) => AddTab(_model.CreateTab(DocumentFormat.Kinoko));
 
     private void NextTab(object sender, RoutedEventArgs e)
     {

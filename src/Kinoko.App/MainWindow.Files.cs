@@ -11,7 +11,8 @@ namespace Kinoko.App;
 // ファイルの読込・保存・終了と、その確認画面を扱う。
 public partial class MainWindow : IDocumentPrompts
 {
-    private const string FileFilter = "Markdown|*.md;*.markdown";
+    private const string MarkdownFilter = "Markdown|*.md;*.markdown", KinokoFilter = "Kinoko Markdown|*.knmd";
+    private const string FileFilter = "Markdown|*.md;*.markdown;*.knmd";
     private readonly DocumentWorkflow _workflow;
     private bool _fileOperation;
     private bool _closeConfirmed;
@@ -89,8 +90,7 @@ public partial class MainWindow : IDocumentPrompts
                 UpdateRecent(recent => recent.Add(path));
                 return true;
             }
-            if (Path.GetExtension(path).ToLowerInvariant() is not (".md" or ".markdown"))
-                throw new IOException("Markdownファイル（.md）を選んでください。");
+            DocumentFormats.EnsureSupported(path);
             if (await _workflow.ReadAsync(path) is not { } content) return true;
             var document = new Document(Path.GetFileName(path));
             document.Load(path, content);
@@ -135,6 +135,11 @@ public partial class MainWindow : IDocumentPrompts
 
     private async void SaveDocument(object sender, RoutedEventArgs e) => await SaveSelectedAsync(_workflow.SaveAsync);
     private async void SaveDocumentAs(object sender, RoutedEventArgs e) => await SaveSelectedAsync(d => _workflow.SaveAsAsync(d));
+
+    private async void ExportDocument(object sender, RoutedEventArgs e) => await RunFileOperationAsync(async () =>
+    {
+        if (Tabs.SelectedItem is DocumentTab { IsKinoko: true } tab) await _workflow.ExportAsync(tab.Document);
+    });
 
     private async Task SaveSelectedAsync(Func<Document, Task<bool>> save) => await RunFileOperationAsync(async () =>
     {
@@ -203,24 +208,28 @@ public partial class MainWindow : IDocumentPrompts
     Task<int> IDocumentPrompts.ChooseAsync(string title, string heading, string body, string[] choices, int defaultIndex) =>
         Task.FromResult(ChoiceDialog.Show(this, title, heading, body, choices, defaultIndex));
 
-    Task<string?> IDocumentPrompts.ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath)
+    Task<string?> IDocumentPrompts.ChooseSavePathAsync(Document document, DocumentEncoding encoding, string? excludedPath, bool export)
     {
+        bool isKinoko = document.Format == DocumentFormat.Kinoko && !export;
+        var title = export ? "標準Markdownに書き出す" : "名前を付けて保存";
         var dialog = new SaveFileDialog
         {
-            Title = $"名前を付けて保存（{DocumentTab.GetEncodingName(encoding)}・{DocumentTab.GetLineBreakName(document.Text)}）",
-            Filter = FileFilter,
-            DefaultExt = ".md",
-            FileName = document.Name,
+            Title = $"{title}（{DocumentTab.GetEncodingName(encoding)}・{DocumentTab.GetLineBreakName(document.Text)}）",
+            Filter = isKinoko ? KinokoFilter : export ? MarkdownFilter : $"{MarkdownFilter}|{KinokoFilter}",
+            DefaultExt = isKinoko ? ".knmd" : ".md",
+            FileName = export ? DocumentFormats.SuggestName(document, DocumentFormat.Markdown) : document.Name,
             InitialDirectory = Path.GetDirectoryName(document.Path) ?? ""
         };
         dialog.FileOk += (_, e) =>
         {
             if (!DocumentWorkflow.IsSamePath(dialog.FileName, excludedPath)) return;
             e.Cancel = true;
-            MessageBox.Show(this, "元のファイルを残すため、別の名前か場所を指定してください。", "名前を付けて保存");
+            MessageBox.Show(this, "元のファイルを残すため、別の名前か場所を指定してください。", title);
         };
         return Task.FromResult(dialog.ShowDialog(this) == true ? dialog.FileName : null);
     }
+
+    bool IDocumentPrompts.IsOpened(string path) => _model.Tabs.Any(tab => DocumentWorkflow.IsSamePath(tab.FilePath, path));
 
     Task<DocumentEncoding?> IDocumentPrompts.ChooseEncodingAsync(string path, byte[] bytes) =>
         Task.FromResult(EncodingDialog.Show(this, path, bytes));

@@ -1,12 +1,13 @@
 namespace Kinoko.Core;
 
 /// <summary>編集画面に依存しない文書の状態。原文と最後に保存した内容を管理する。</summary>
-public sealed class Document(string name)
+public sealed class Document(string name, DocumentFormat format = DocumentFormat.Markdown)
 {
     // 復元した文書は保存済みの内容が分からないため、nullとして常に未保存とみなす。
     private string? _saved = "";
 
     public string Name { get; private set; } = name;
+    public DocumentFormat Format { get; private set; } = format;
     public string Text { get; private set; } = "";
     public string? Path { get; private set; }
     public DocumentEncoding Encoding { get; private set; } = DocumentEncoding.Utf8;
@@ -39,6 +40,8 @@ public sealed class Document(string name)
     {
         (Name, Path, Encoding, Stamp, IsLossless, Text) =
             (entry.Name, entry.Path, entry.Encoding, entry.Stamp, entry.IsLossless, entry.Text);
+        // 形式の記録がない以前の復元データは、元のファイル名から決める。
+        Format = entry.Format ?? DocumentFormats.FromPath(entry.Path) ?? DocumentFormat.Markdown;
         _saved = null;
         Changed?.Invoke();
     }
@@ -55,6 +58,7 @@ public sealed class Document(string name)
     {
         Path = System.IO.Path.GetFullPath(path);
         Name = System.IO.Path.GetFileName(path);
+        Format = DocumentFormats.FromPath(path) ?? Format;
         Encoding = encoding;
         Stamp = stamp;
         IsLossless = lossless;

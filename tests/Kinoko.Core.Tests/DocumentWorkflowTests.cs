@@ -21,7 +21,23 @@ public class DocumentWorkflowTests
         }
 
         public Task<int> ChooseAsync(string t, string h, string b, string[] c, int i) => Next<int>("choose:" + h);
-        public Task<string?> ChooseSavePathAsync(Document d, DocumentEncoding e, string? x) => Next<string?>("path:" + e);
+        public Task<string?> ChooseSavePathAsync(Document d, DocumentEncoding e, string? x, bool export) => Next<string?>((export ? "export:" : "path:") + e);
+        public Task<bool> ConfirmSettingsAsync(Document d, IReadOnlyList<string> s) => Next<bool>("settings:" + string.Join(",", s));
+        public Task<KinokoSaveChoice> ConfirmFormatAsync(Document d, string p) => Next<KinokoSaveChoice>("format");
+        public Task<bool> ConfirmExportAsync(Document d, string s) => Next<bool>("confirm:" + s);
+        public Task<bool> ReportExportFailureAsync(string p, string m) => Next<bool>("export-failure:" + m);
+        public bool IsOpened(string path) => path == Opened;
+        public string? Opened { get; init; }
+        public Task ReportExportStoppedAsync(Document d, IReadOnlyList<string> p)
+        {
+            Shown.Add("stopped:" + string.Join(",", p));
+            return Task.CompletedTask;
+        }
+        public Task ReportExportedAsync(string p)
+        {
+            Shown.Add("exported");
+            return Task.CompletedTask;
+        }
         public Task<DocumentEncoding?> ChooseEncodingAsync(string p, byte[] b) => Next<DocumentEncoding?>("encoding");
         public Task<UnsavedChoice> ConfirmUnsavedAsync(Document d, int n, int total) => Next<UnsavedChoice>($"unsaved:{d.Name}:{n}/{total}");
         public Task<ConflictChoice> ResolveConflictAsync(Document d) => Next<ConflictChoice>("conflict");
@@ -48,7 +64,7 @@ public class DocumentWorkflowTests
             return Task.FromResult(answer < 0 ? choices.Length - 1 : answer);
         }
 
-        public Task<string?> ChooseSavePathAsync(Document d, DocumentEncoding e, string? x) => throw new NotSupportedException();
+        public Task<string?> ChooseSavePathAsync(Document d, DocumentEncoding e, string? x, bool export) => throw new NotSupportedException();
         public Task<DocumentEncoding?> ChooseEncodingAsync(string p, byte[] b) => throw new NotSupportedException();
         public void Locate(Document d, int line, int column) => throw new NotSupportedException();
     }
@@ -78,6 +94,123 @@ public class DocumentWorkflowTests
         // 破棄につながる確認では、取り消しを初期選択にする。
         Assert.Equal("キャンセル", screen.Shown.Choices[screen.Shown.Default]);
     }
+
+    // 「*」を専用の書式、「!」を解釈できない設定とみなす。
+    private sealed class Markup : IKinokoMarkup
+    {
+        public IReadOnlyList<string> FindSettings(string text) => text.Contains('*') ? ["1行目"] : [];
+        public StandardExport Export(string text) => text.Contains('!') ? new(null, "", ["不正"]) : new(text.Replace("*", ""), "要約", []);
+    }
+
+    private static DocumentWorkflow WithMarkup(Prompts prompts) => new(prompts, new Markup());
+
+    [Fact]
+    public async Task ExportLeavesDocumentUnchanged()
+    {
+        using var folder = new TemporaryFolder();
+        var document = Open(folder.Write("a.knmd", "*一\r\n"u8.ToArray()));
+        document.Update("*二\r\n");
+        int changes = 0;
+        document.Changed += () => changes++;
+        var prompts = new Prompts(true, folder["b.md"]);
+        Assert.True(await WithMarkup(prompts).ExportAsync(document));
+        Assert.Equal(["confirm:要約", "export:Utf8", "exported"], prompts.Shown);
+        Assert.Equal("二\r\n"u8.ToArray(), File.ReadAllBytes(folder["b.md"]));
+        Assert.Equal("*一\r\n"u8.ToArray(), File.ReadAllBytes(folder["a.knmd"]));
+        Assert.Equal((folder["a.knmd"], "a.knmd", DocumentFormat.Kinoko, true, 0), (document.Path, document.Name, document.Format, document.IsDirty, changes));
+    }
+
+    [Fact]
+    public async Task ExportRejectsOriginalOpenedAndOtherTypes()
+    {
+        using var folder = new TemporaryFolder();
+        var document = Open(folder.Write("a.knmd", "*一"u8.ToArray()));
+        folder.Write("c.md", "他"u8.ToArray());
+        var prompts = new Prompts(true, folder["a.knmd"], true, folder["b.txt"], true, folder["c.md"], false) { Opened = folder["c.md"] };
+        Assert.False(await WithMarkup(prompts).ExportAsync(document));
+        Assert.Equal(3, prompts.Shown.Count(name => name.StartsWith("export-failure")));
+        Assert.Equal("他"u8.ToArray(), File.ReadAllBytes(folder["c.md"]));
+        Assert.False(File.Exists(folder["b.txt"]));
+    }
+
+    [Fact]
+    public async Task ExportStopsWithoutWriting()
+    {
+        var prompts = new Prompts();
+        Assert.False(await WithMarkup(prompts).ExportAsync(New("無題", "*!")));
+        Assert.Equal(["stopped:不正"], prompts.Shown);
+        Assert.False(await WithMarkup(new Prompts(false)).ExportAsync(New("無題", "*")));
+    }
+
+    [Fact]
+    public async Task ExportAsksAgainWhenTextChangedWhileConfirming()
+    {
+        using var folder = new TemporaryFolder();
+        var document = New("無題", "*一");
+        bool changed = false;
+        var prompts = new Prompts(true, true, folder["b.md"])
+        {
+            Before = name =>
+            {
+                if (!changed && name.StartsWith("confirm")) document.Update("*二");
+                changed = true;
+            }
+        };
+        Assert.True(await WithMarkup(prompts).ExportAsync(document));
+        Assert.Equal("二", File.ReadAllText(folder["b.md"]));
+    }
+
+    [Fact]
+    public async Task SavingAsKinokoNeedsConfirmationOnlyWithSettings()
+    {
+        using var folder = new TemporaryFolder();
+        var document = New("無題", "*一");
+        Assert.False(await WithMarkup(new Prompts(folder["a.knmd"], false)).SaveAsAsync(document));
+        Assert.False(File.Exists(folder["a.knmd"]));
+        Assert.Equal(DocumentFormat.Markdown, document.Format);
+        Assert.True(await WithMarkup(new Prompts(folder["a.knmd"], true)).SaveAsAsync(document));
+        Assert.Equal(DocumentFormat.Kinoko, document.Format);
+        Assert.Equal("*一", File.ReadAllText(folder["a.knmd"]));
+
+        var plain = New("無題", "一");
+        Assert.True(await WithMarkup(new Prompts(folder["b.knmd"])).SaveAsAsync(plain));
+        Assert.Equal(DocumentFormat.Kinoko, plain.Format);
+    }
+
+    [Fact]
+    public async Task KinokoDocumentIsNotSavedUnderAnotherType()
+    {
+        using var folder = new TemporaryFolder();
+        var document = new Document("無題", DocumentFormat.Kinoko);
+        document.Update("*一");
+        var prompts = new Prompts(folder["a.md"], KinokoSaveChoice.Rename, folder["a.txt"], KinokoSaveChoice.Rename, folder["a.knmd"]);
+        Assert.True(await WithMarkup(prompts).SaveAsync(document));
+        Assert.False(File.Exists(folder["a.md"]));
+        Assert.Equal("*一", File.ReadAllText(folder["a.knmd"]));
+
+        // 書き出しは保存ではないため、終了処理は続けない。
+        document.Update("*二");
+        Assert.False(await WithMarkup(new Prompts(folder["b.md"], KinokoSaveChoice.Export, true)).SaveAsAsync(document));
+        Assert.Equal("二", File.ReadAllText(folder["b.md"]));
+        Assert.True(document.IsDirty);
+        Assert.Equal(folder["a.knmd"], document.Path);
+    }
+
+    [Theory]
+    [InlineData("a.md", DocumentFormat.Markdown)]
+    [InlineData("a.MARKDOWN", DocumentFormat.Markdown)]
+    [InlineData("a.Knmd", DocumentFormat.Kinoko)]
+    [InlineData("a.txt", null)]
+    [InlineData(null, null)]
+    public void FormatComesFromExtension(string? path, DocumentFormat? format) => Assert.Equal(format, DocumentFormats.FromPath(path));
+
+    [Theory]
+    [InlineData("無題 1", DocumentFormat.Kinoko, "無題 1.knmd")]
+    [InlineData("a.knmd", DocumentFormat.Markdown, "a.md")]
+    [InlineData("a.markdown", DocumentFormat.Markdown, "a.markdown")]
+    [InlineData("第1.2版", DocumentFormat.Markdown, "第1.2版.md")]
+    public void SuggestsNameWithMatchingExtension(string name, DocumentFormat format, string expected) =>
+        Assert.Equal(expected, DocumentFormats.SuggestName(new(name), format));
 
     [Fact]
     public void DecomposedNameIsTheSameFileOnlyOnMac() =>

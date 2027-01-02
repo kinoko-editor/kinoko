@@ -34,6 +34,39 @@
                 <string>net.daringfireball.markdown</string>
             </array>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Kinoko Markdown文書</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>io.github.kinoko-editor.knmd</string>
+            </array>
+        </dict>
+    </array>
+    <!-- .knmdは、このアプリが定める種類。 -->
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>io.github.kinoko-editor.knmd</string>
+            <key>UTTypeDescription</key>
+            <string>Kinoko Markdown文書</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>knmd</string>
+                </array>
+            </dict>
+        </dict>
     </array>
     <!-- Markdownの種類を定義するアプリがないMacでも、拡張子から判別できるようにする。 -->
     <key>UTImportedTypeDeclarations</key>

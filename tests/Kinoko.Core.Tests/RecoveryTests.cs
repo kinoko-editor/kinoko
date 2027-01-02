@@ -47,6 +47,30 @@ public class RecoveryTests
     }
 
     [Fact]
+    public async Task RestoresFormatWithoutPath()
+    {
+        using var folder = new TemporaryFolder();
+        var untitled = new Document("無題 1", DocumentFormat.Kinoko);
+        untitled.Update("新規の内容");
+        await CrashAsync(folder, untitled);
+        using var store = Create(folder);
+        Assert.Equal(DocumentFormat.Kinoko, (await store.RestoreAsync(store.GetCandidates().Single())).Format);
+    }
+
+    // 形式を記録していない版が残したデータも、ファイル名から形式を決めて復元できる。
+    [Theory]
+    [InlineData("\"/文書/a.knmd\"", DocumentFormat.Kinoko)]
+    [InlineData("\"/文書/a.md\"", DocumentFormat.Markdown)]
+    [InlineData("null", DocumentFormat.Markdown)]
+    public void ReadsRecordWithoutFormat(string path, DocumentFormat format)
+    {
+        var json = $$"""{"Name":"a","Path":{{path}},"Encoding":0,"Stamp":null,"IsLossless":true,"Text":"本文","SavedAt":"2026-12-01T00:00:00+09:00"}""";
+        var document = new Document("");
+        document.Restore(System.Text.Json.JsonSerializer.Deserialize<RecoveryEntry>(json)!);
+        Assert.Equal((format, "本文"), (document.Format, document.Text));
+    }
+
+    [Fact]
     public async Task RestoredDocumentSurvivesAnotherCrashUntilSaved()
     {
         using var folder = new TemporaryFolder();

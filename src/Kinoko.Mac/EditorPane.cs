@@ -71,7 +71,7 @@ internal sealed class EditorPane : WebPane, ISearchSurface
         return SendAsync(new
         {
             action = "show", id = tab.Id, text, dark, spacing = spacing.Variables,
-            rich = tab.Mode == "リッチ編集", line = tab.TopLine, caret
+            rich = tab.Mode == "リッチ編集", kinoko = tab.IsKinoko, line = tab.TopLine, caret
         });
     }
 

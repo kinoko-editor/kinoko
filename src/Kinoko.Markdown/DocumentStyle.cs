@@ -21,7 +21,8 @@ public static class DocumentStyle
             {{root}} pre code{background:none}
             {{root}} blockquote{border-left:4px solid var(--accent);margin:1em 0;padding:1px 16px}
             {{root}} table{border-collapse:collapse;display:block;overflow:auto}
-            {{root}} :is(td,th){border:1px solid #80999788;padding:6px 14px}
+            {{root}} :is(td,th){border:var(--cell-border,1px solid #80999788);padding:6px 14px}
+            {{root}} table.sized{display:table;width:100%;table-layout:fixed}
             {{root}} :is(li,li>div,td,th)>p:first-child{margin-top:0}
             {{root}} :is(li,li>div,td,th)>p{margin-bottom:0}
             {{root}} :is(.task-list-item,li[data-checked]){list-style:none}
@@ -33,6 +34,7 @@ public static class DocumentStyle
             {{root}} :is(h1,h2,h3,h4,h5,h6,pre,table){text-align:start}
             {{root}} :is(td,th) p{text-align:inherit}
             {{root}} img{max-width:100%}
+            {{root}} .problem{background:#c0392b1f;border-left:3px solid #c0392b;padding:10px;font-size:13px}
             {{root}} :is(a,.link){color:var(--accent);text-decoration:underline}
             """;
     }
@@ -52,7 +54,13 @@ public static class DocumentStyle
             .kinoko-match *,.kinoko-current *{color:inherit}
             dialog{color:inherit;background:inherit;border:1px solid #839b99;border-radius:9px;padding:22px}
             dialog::backdrop{background:#152f3545}dialog input{display:block;margin:4px 0 16px;width:310px}
-            dialog input,dialog button{font:inherit;padding:6px}
+            dialog :is(input,select,button){font:inherit;padding:6px}
+            dialog .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;max-width:600px;margin-top:14px}
+            dialog .fields :is(input,select){width:100%;box-sizing:border-box;margin-bottom:12px}dialog select{display:block;margin:4px 0 16px;color:inherit;background:inherit}dialog option{color:#172f36;background:white}
+            dialog .messages{max-width:420px;max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+            dialog .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}dialog .invalid{max-width:420px;color:#c0392b;font-weight:bold}
+            dialog .swatches{display:flex;flex-wrap:wrap;gap:3px;margin:-6px 0 12px}
+            dialog .swatches button{width:24px;height:24px;padding:0;border:1px solid #839b99;border-radius:4px;font-size:10px}
             {{Get(".tiptap")}}
             .tiptap{min-height:55vh;outline:none}
             .tiptap .ProseMirror-selectednode{outline:2px solid #148979}
@@ -63,6 +71,7 @@ public static class DocumentStyle
             .tiptap ul[data-type=taskList]+ul[data-type=taskList]{margin-top:-1em}
             .protected,[role=status]{background:#859ba322;padding:10px;border-left:3px solid #709189}
             .protected:before{content:"保護中 · ソース編集で変更できます";display:block;font:13px sans-serif;margin-bottom:6px}
+            .protected[data-reason]:before{content:attr(data-reason) "\A選んでから、メニューの「書式」→「表の書式を再適用・解除」で直せます。";white-space:pre-wrap}
             [role=status]{position:sticky;top:0;z-index:2}
             """;
 }

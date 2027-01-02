@@ -1,6 +1,8 @@
 using System.Globalization;
+using Kinoko.Core;
 using Markdig;
 using Markdig.Extensions.Footnotes;
+using Markdig.Extensions.Tables;
 using Markdig.Renderers;
 using Markdig.Renderers.Html;
 using Markdig.Renderers.Html.Inlines;
@@ -9,28 +11,54 @@ using Markdig.Syntax.Inlines;
 
 namespace Kinoko.Markdown;
 
-/// <summary>印刷とPDF出力の用紙設定。</summary>
-public sealed record PrintLayout(bool Landscape, bool PageNumbers);
+/// <summary>印刷とPDF出力の用紙設定。Pageは文書で指定した用紙と余白で、向きは印刷のときに選んだLandscapeを使う。</summary>
+public sealed record PrintLayout(bool Landscape, bool PageNumbers, PageSetting? Page = null)
+{
+    private static readonly int[] DefaultMargin = [16, 16, 16, 16];
+
+    public string Paper => Page?.Paper ?? "A4";
+
+    /// <summary>上、右、下、左の余白（mm）。向きを変えて印刷できる範囲がなくなる場合は、標準の余白を使う。</summary>
+    public IReadOnlyList<int> MarginMm =>
+        Page is { } page && PageSetting.HasArea(page.Paper, Landscape, page.MarginMm) ? page.MarginMm : DefaultMargin;
+
+    /// <summary>向きに合わせた用紙の幅と高さ（mm）。</summary>
+    public (int Width, int Height) PaperMm
+    {
+        get
+        {
+            var (width, height) = PageSetting.GetSize(Paper);
+            return Landscape ? (height, width) : (width, height);
+        }
+    }
+}
 
 public static class MarkdownPreview
 {
     private const int MaxImageBytes = 20 * 1024 * 1024;
 
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+    private static readonly MarkdownPipeline Pipeline = CreateBuilder().Build();
+    private static readonly MarkdownPipeline KinokoPipeline = CreateBuilder().UseKinoko().Build();
+
+    private static MarkdownPipelineBuilder CreateBuilder() => new MarkdownPipelineBuilder()
         .DisableHtml()
         .UsePipeTables()
         .UseTaskLists()
         .UseEmphasisExtras()
         .UseFootnotes()
         // リッチ編集と同じく、段落内の単独の改行も改行として表示する。
-        .UseSoftlineBreakAsHardlineBreak()
-        .Build();
+        .UseSoftlineBreakAsHardlineBreak();
 
     /// <summary>文書に含まれるMermaidの記述。Renderに渡す図を作るために使う。</summary>
     public static IReadOnlyList<string> GetDiagrams(string source) =>
         source.Contains("mermaid", StringComparison.OrdinalIgnoreCase)
             ? [.. Markdig.Markdown.Parse(source, Pipeline).Descendants<CodeBlock>().Where(MarkdownDiagram.IsDiagram).Select(MarkdownDiagram.GetCode)]
             : [];
+
+    /// <summary>文書で指定した用紙。指定がない場合や、適用できない場合はnull。</summary>
+    public static PageSetting? GetPage(string source, DocumentFormat format) => format == DocumentFormat.Kinoko ? Read(source).Page : null;
+
+    internal static KinokoDocument Read(string source) => KinokoDocument.Attach(Markdig.Markdown.Parse(source, KinokoPipeline), source, false);
 
     private static string GetCodeColors(bool dark)
     {
@@ -47,20 +75,12 @@ public static class MarkdownPreview
             """;
     }
 
+    /// <summary>原文をHTMLにする。formatがKinokoの場合だけ、専用の書式を反映する。</summary>
     public static string Render(string source, string? directory = null, bool dark = false, bool includeLines = false,
-        PrintLayout? print = null, IReadOnlyDictionary<string, DiagramImage>? diagrams = null, DocumentSpacing? spacing = null)
+        PrintLayout? print = null, IReadOnlyDictionary<string, DiagramImage>? diagrams = null, DocumentSpacing? spacing = null,
+        DocumentFormat format = DocumentFormat.Markdown)
     {
-        var document = Markdig.Markdown.Parse(source, Pipeline);
-        TableLineBreak.Apply(document);
-        if (includeLines) AddLines(document, source);
-        AddBlankLines(document, source, includeLines);
-        using var writer = new StringWriter();
-        var renderer = new HtmlRenderer(writer);
-        Pipeline.Setup(renderer);
-        renderer.ObjectRenderers.Replace<LinkInlineRenderer>(new SafeLinkRenderer(directory));
-        renderer.ObjectRenderers.Add(new TableLineBreak.Renderer());
-        if (diagrams is not null) renderer.ObjectRenderers.Replace<CodeBlockRenderer>(new DiagramBlockRenderer(diagrams));
-        renderer.Render(document);
+        var body = RenderBody(source, directory, includeLines, print is null, diagrams, format);
         return $$"""
             <!doctype html><html lang="ja"><head><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -72,16 +92,49 @@ public static class MarkdownPreview
             .diagram{margin:1em 0;text-align:center}.diagram img{height:auto}.problem{border-left:4px solid #c2571a;padding:1px 16px}
             {{GetCodeColors(dark)}}
             {{(print is null ? "" : GetPrintStyle(print))}}
-            </style></head><body>{{writer}}</body></html>
+            </style></head><body>{{body}}</body></html>
             """;
     }
 
+    /// <param name="showProblems">書式を適用しない理由と、結合で隠れている値を示す場合はtrue。配布する印刷物には出さない。</param>
+    /// <param name="isPlain">専用の書式を外す前後で本文を比べるため、書式と空行の数を含めない内容を返す場合はtrue。</param>
+    internal static string RenderBody(string source, string? directory, bool includeLines, bool showProblems,
+        IReadOnlyDictionary<string, DiagramImage>? diagrams, DocumentFormat format, bool isPlain = false)
+    {
+        var pipeline = format == DocumentFormat.Kinoko ? KinokoPipeline : Pipeline;
+        var document = Markdig.Markdown.Parse(source, pipeline);
+        var kinoko = format == DocumentFormat.Kinoko ? KinokoDocument.Attach(document, source, !isPlain) : null;
+        TableLineBreak.Apply(document);
+        if (includeLines) AddLines(document, source);
+        if (!isPlain) AddBlankLines(document, source, includeLines);
+        kinoko?.InsertNotices(document);
+        using var writer = new StringWriter();
+        var renderer = new HtmlRenderer(writer);
+        pipeline.Setup(renderer);
+        renderer.ObjectRenderers.Replace<LinkInlineRenderer>(new SafeLinkRenderer(directory));
+        renderer.ObjectRenderers.Add(new TableLineBreak.Renderer());
+        if (kinoko is not null)
+        {
+            renderer.ObjectRenderers.Replace<HtmlTableRenderer>(new KinokoTableRenderer(showProblems));
+            renderer.ObjectRenderers.Add(new KinokoSyntax.SettingRenderer(showProblems));
+            renderer.ObjectRenderers.Add(new KinokoSyntax.NoticeRenderer(showProblems));
+            renderer.ObjectRenderers.Add(new KinokoSyntax.MarkerRenderer());
+            renderer.ObjectRenderers.Add(new KinokoSyntax.TextRenderer());
+        }
+        if (diagrams is not null) renderer.ObjectRenderers.Replace<CodeBlockRenderer>(new DiagramBlockRenderer(diagrams));
+        renderer.Render(document);
+        return writer.ToString();
+    }
+
     private static string GetPrintStyle(PrintLayout layout) => $$"""
-        @page{size:A4 {{(layout.Landscape ? "landscape" : "portrait")}};margin:16mm;{{(layout.PageNumbers ? "@bottom-center{content:counter(page);font:12px sans-serif;color:#172f36}" : "")}}}
+        @page{size:{{layout.Paper}} {{(layout.Landscape ? "landscape" : "portrait")}};margin:{{string.Join(' ', layout.MarginMm.Select(side => side + "mm"))}};{{(layout.PageNumbers ? "@bottom-center{content:counter(page);font:12px sans-serif;color:#172f36}" : "")}}}
         body{max-width:none;padding:0;font-size:14px}
         pre{overflow:visible;white-space:pre-wrap;box-decoration-break:clone}
         table{display:table}
-        h1,h2,h3,h4,h5,h6{break-after:avoid}tr,img{break-inside:avoid}img{max-height:240mm}
+        h1,h2,h3,h4,h5,h6{break-after:avoid}tr,img{break-inside:avoid}img{max-height:{{(layout.Page is null ? 240 : layout.PaperMm.Height - layout.MarginMm[0] - layout.MarginMm[2])}}mm}
+        td,th,span{print-color-adjust:exact}
+        /* 用紙の幅ちょうどでは、右端の罫線が欠ける。 */
+        table.sized{width:calc(100% - 1px)!important}
         """;
 
     // モード切替時の位置合わせに使う。脚注は末尾へ移動して表示されるため除く。

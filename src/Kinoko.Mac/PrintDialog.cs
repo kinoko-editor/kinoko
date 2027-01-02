@@ -20,6 +20,7 @@ internal sealed class PrintDialog : Window
     private static readonly FilePickerFileType PdfFiles = new("PDF") { Patterns = ["*.pdf"] };
     private readonly string _name;
     private readonly string? _directory;
+    private readonly PageSetting? _setting;
     private readonly Func<PrintLayout, Task<string>> _render;
     // 変換用の画面は、文書のスクリプトと外部取得を禁じた閲覧画面と同じものを使う。表示しないと準備されないため、見えない位置に置く。
     private readonly ViewerPane _document = new() { Height = 600, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform(-4000, 0) };
@@ -41,9 +42,10 @@ internal sealed class PrintDialog : Window
     private bool _isWorking;
     private bool _isClosed;
 
-    public PrintDialog(string name, string? directory, Func<PrintLayout, Task<string>> render)
+    public PrintDialog(string name, string? directory, PageSetting? setting, Func<PrintLayout, Task<string>> render)
     {
-        (_name, _directory, _render) = (Path.GetFileNameWithoutExtension(name), directory, render);
+        (_name, _directory, _setting, _render) = (Path.GetFileNameWithoutExtension(name), directory, setting, render);
+        if (setting?.Landscape == true) _landscape.IsChecked = true;
         MessageDialog.Prepare(this, "印刷プレビュー");
         SizeToContent = SizeToContent.Manual;
         (Width, Height, MinWidth, MinHeight, CanResize) = (860, 700, 640, 480, true);
@@ -61,7 +63,7 @@ internal sealed class PrintDialog : Window
             Margin = new Thickness(24, 8, 16, 16),
             Children =
             {
-                new TextBlock { Text = "用紙の向き（A4）", Margin = new Thickness(0, 0, 0, 6) },
+                new TextBlock { Text = setting is null ? "用紙の向き（A4）" : $"用紙の向き（{setting.Paper}・文書の設定）", Margin = new Thickness(0, 0, 0, 6) },
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14), Children = { _portrait, _landscape } },
                 _numbers,
                 note,
@@ -100,7 +102,7 @@ internal sealed class PrintDialog : Window
         UpdateState();
     }
 
-    private PrintLayout Layout => new(_landscape.IsChecked == true, _numbers.IsChecked == true);
+    private PrintLayout Layout => new(_landscape.IsChecked == true, _numbers.IsChecked == true, _setting);
     private string PdfPath => Path.Combine(_folder, "document.pdf");
     private nint NativeWindow => ((IMacOSTopLevelPlatformHandle)TryGetPlatformHandle()!).NSWindow;
 
@@ -122,7 +124,7 @@ internal sealed class PrintDialog : Window
                 var html = await _render(layout);
                 if (_isClosed) return;
                 await _document.DisplayAsync(html, 0);
-                await _document.PrepareTablesAsync();
+                await _document.PrepareTablesAsync(PdfPrinter.GetContentHeight(layout));
                 if (_isClosed) return;
                 await PdfPrinter.CreateAsync(_document, NativeWindow, layout, PdfPath);
                 _count = PdfPrinter.CountPages(PdfPath);

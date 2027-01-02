@@ -21,9 +21,9 @@ internal sealed partial class PrintDialog : Window
     private const string Page = "https://print.invalid/";
     private const string PdfChoice = "PDFとして保存";
     private const int MaxCopies = 99;
-    private const double Margin16 = 16 / 25.4;
     private readonly string _name;
     private readonly string? _directory;
+    private readonly PageSetting? _setting;
     private readonly Func<PrintLayout, Task<string>> _render;
     // 変換用の画面は文書のスクリプトと外部取得を禁じた閲覧画面と同じものを使う。
     private readonly MarkdownViewer _document = new() { Width = 1, Height = 1, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
@@ -58,9 +58,10 @@ internal sealed partial class PrintDialog : Window
     /// <summary>PDFの保存先を選ぶ処理。</summary>
     internal Func<string?> ChoosePath { get; set; }
 
-    internal PrintDialog(Window owner, string name, string? directory, Func<PrintLayout, Task<string>> render)
+    internal PrintDialog(Window owner, string name, string? directory, PageSetting? setting, Func<PrintLayout, Task<string>> render)
     {
-        (_name, _directory, _render) = (Path.GetFileNameWithoutExtension(name), directory, render);
+        (_name, _directory, _setting, _render) = (Path.GetFileNameWithoutExtension(name), directory, setting, render);
+        if (setting?.Landscape == true) _paper.SelectedIndex = 1;
         ChoosePath = ChoosePdfPath;
         ChoiceDialog.ApplyOwner(this, owner, "印刷プレビュー");
         // 選択欄や入力欄も、本体と同じWindows 11の部品で表示する。
@@ -91,7 +92,7 @@ internal sealed partial class PrintDialog : Window
 
         var side = new StackPanel { Margin = new Thickness(24, 4, 16, 16) };
         AddField(side, "プリンター", _target, _target);
-        AddField(side, "印刷の向き", _paper, _paper);
+        AddField(side, setting is null ? "印刷の向き" : $"印刷の向き（{setting.Paper}・文書の設定）", _paper, _paper);
         AddField(side, "印刷部数", _amount, _copies);
         AddField(side, "カラー モード", _color, _color);
         AddField(side, "ページ", pages, _scope);
@@ -205,7 +206,7 @@ internal sealed partial class PrintDialog : Window
 
     private bool IsPdf => _target.SelectedItem as string is null or PdfChoice;
 
-    private PrintLayout Layout => new(_paper.SelectedIndex == 1, _numbers.IsChecked == true);
+    private PrintLayout Layout => new(_paper.SelectedIndex == 1, _numbers.IsChecked == true, _setting);
 
     private async Task LoadPrintersAsync()
     {
@@ -302,8 +303,10 @@ internal sealed partial class PrintDialog : Window
     {
         var settings = _document.CoreWebView2.Environment.CreatePrintSettings();
         settings.Orientation = layout.Landscape ? CoreWebView2PrintOrientation.Landscape : CoreWebView2PrintOrientation.Portrait;
-        (settings.PageWidth, settings.PageHeight) = (210 / 25.4, 297 / 25.4);
-        settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = Margin16;
+        var (width, height) = PageSetting.GetSize(layout.Paper);
+        (settings.PageWidth, settings.PageHeight) = (width / 25.4, height / 25.4);
+        var margin = layout.MarginMm;
+        (settings.MarginTop, settings.MarginRight, settings.MarginBottom, settings.MarginLeft) = (margin[0] / 25.4, margin[1] / 25.4, margin[2] / 25.4, margin[3] / 25.4);
         settings.ShouldPrintBackgrounds = true;
         settings.ShouldPrintHeaderAndFooter = false;
         settings.PageRanges = _selection ?? "";
@@ -338,7 +341,8 @@ internal sealed partial class PrintDialog : Window
         if (_count == 0) return;
         _page = Math.Clamp(page, 1, _count);
         // ページ全体が収まる倍率にする。上下の余白として20を除く。
-        double height = (_paper.SelectedIndex == 1 ? 210 : 297) / 25.4 * 96, width = (_paper.SelectedIndex == 1 ? 297 : 210) / 25.4 * 96;
+        var paper = Layout.PaperMm;
+        double height = paper.Height / 25.4 * 96, width = paper.Width / 25.4 * 96;
         int zoom = Math.Max(10, (int)(100 * Math.Min((_preview.ActualHeight - 20) / height, (_preview.ActualWidth - 30) / width)));
         _preview.CoreWebView2.Navigate($"{Page}{++_request}.pdf#page={_page}&toolbar=0&navpanes=0&zoom={zoom}");
         UpdateState();

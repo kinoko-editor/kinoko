@@ -95,7 +95,7 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
         _loaded[tab.Id] = Path.GetDirectoryName(tab.FilePath);
         var caret = tab.Caret is { } target ? new { line = target.Line, column = target.Column } : null;
         tab.Caret = null;
-        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, spacing = spacing.Variables, rich = tab.Mode == "リッチ編集", line = tab.TopLine, caret }));
+        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "show", id = tab.Id, text, dark, spacing = spacing.Variables, rich = tab.Mode == "リッチ編集", kinoko = tab.IsKinoko, line = tab.TopLine, caret }));
     }
 
     public Task SetSpacingAsync(DocumentSpacing spacing) =>
@@ -131,6 +131,6 @@ internal sealed class SourceEditor : WebView2, ISearchSurface
             CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "close", id = tab.Id }));
     }
 
-    public void Execute(string action, string? text = null) =>
-        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action, text }));
+    public void Execute(string action, string? text = null, string? html = null) =>
+        CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { action, text, html }));
 }
