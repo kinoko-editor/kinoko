@@ -2,7 +2,7 @@
 
 バージョン番号は[Semantic Versioning](https://semver.org/lang/ja/)に従います。
 
-## 未公開
+## 0.5.0（2027-01-02）
 
 - Mac版（Apple シリコン、macOS 15以降）を追加。Windows版と同じ編集、表示、印刷、PDF出力、復元を使える
 - リッチ編集で、長い文書を開くときと表示を切り替えるときの待ち時間を短縮
