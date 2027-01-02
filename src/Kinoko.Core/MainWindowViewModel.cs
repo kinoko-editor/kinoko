@@ -10,7 +10,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private int _zoom = 100;
 
     public ObservableCollection<DocumentTab> Tabs { get; } = [];
-    public string[] Modes { get; } = ["閲覧", "リッチ編集", "ソース編集"];
+    public string[] Modes { get; } = ["リッチ編集", "ソース編集"];
 
     public int Zoom
     {
@@ -25,6 +25,18 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public double BodySize => Zoom * 0.16;
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public DocumentTab? CreatePlaceholder()
+    {
+        if (Tabs.Count != 0) return null;
+        var tab = CreateTab();
+        tab.IsPlaceholder = true;
+        return tab;
+    }
+
+    public DocumentTab? PlaceholderToReplace() =>
+        Tabs.Count == 1 && Tabs[0] is { IsPlaceholder: true, IsDirty: false, FilePath: null, Source.Length: 0 } tab
+            ? tab : null;
 
     public DocumentTab CreateTab(DocumentFormat format = DocumentFormat.Markdown)
     {

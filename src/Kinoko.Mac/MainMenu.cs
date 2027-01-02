@@ -68,7 +68,7 @@ internal static class MainMenu
         outline.ToggleType = MenuItemToggleType.CheckBox;
         NativeMenuItem[] modes = [.. window.Modes.Select((mode, index) =>
         {
-            var item = Item(mode, new(Key.D1 + index, KeyModifiers.Meta), () => window.RequestMode(mode));
+            var item = Item(mode, new(Key.D2 + index, KeyModifiers.Meta), () => window.RequestMode(mode));
             item.ToggleType = MenuItemToggleType.Radio;
             return item;
         })];

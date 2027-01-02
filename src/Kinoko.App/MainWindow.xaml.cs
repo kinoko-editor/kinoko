@@ -170,8 +170,8 @@ public partial class MainWindow : Window
             if (!SourceHost.IsVisible) return;
             switch (key)
             {
-                case "Digit1": case "Digit2": case "Digit3":
-                    Mode.SetCurrentValue(ComboBox.SelectedItemProperty, _model.Modes[key[^1] - '1']);
+                case "Digit2": case "Digit3":
+                    Mode.SetCurrentValue(ComboBox.SelectedItemProperty, _model.Modes[key[^1] - '2']);
                     break;
                 case "KeyN": NewTab(this, new RoutedEventArgs()); break;
                 case "KeyW": CloseTab(this, new RoutedEventArgs()); break;
@@ -401,9 +401,9 @@ public partial class MainWindow : Window
         if (Keyboard.Modifiers == ModifierKeys.Alt && Tabs.SelectedItem != null)
         {
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (key is >= Key.D1 and <= Key.D3)
+            if (key is >= Key.D2 and <= Key.D3)
             {
-                Mode.SetCurrentValue(ComboBox.SelectedItemProperty, _model.Modes[key - Key.D1]);
+                Mode.SetCurrentValue(ComboBox.SelectedItemProperty, _model.Modes[key - Key.D2]);
                 e.Handled = true;
             }
             return;

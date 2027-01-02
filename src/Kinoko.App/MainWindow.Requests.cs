@@ -30,6 +30,7 @@ public partial class MainWindow
     public void OpenReceivedFiles()
     {
         _started = true;
+        if (_requested.Count == 0 && _model.CreatePlaceholder() is { } blank) AddTab(blank);
         ScheduleRequestedFiles();
     }
 
@@ -58,5 +59,6 @@ public partial class MainWindow
         string[] paths = [.. _requested];
         _requested.Clear();
         await OpenFilesAsync(paths);
+        if (_requested.Count == 0 && _model.CreatePlaceholder() is { } blank) AddTab(blank);
     }
 }

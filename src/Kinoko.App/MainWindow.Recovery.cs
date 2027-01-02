@@ -54,7 +54,7 @@ public partial class MainWindow
                 try
                 {
                     var document = await _recovery.RestoreAsync(_recovery.Read(candidate.File));
-                    AddTab(new DocumentTab(document) { Mode = document.Path is null ? "リッチ編集" : "閲覧" });
+                    AddTab(new DocumentTab(document));
                 }
                 catch (Exception ex) when (RecoveryStore.IsRecoveryError(ex))
                 {

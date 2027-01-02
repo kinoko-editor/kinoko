@@ -11,6 +11,7 @@ public sealed class DocumentTab : INotifyPropertyChanged
         bool isKinoko = IsKinoko;
         document.Changed += () =>
         {
+            IsPlaceholder = false;
             PropertyChanged?.Invoke(this, new(nameof(Name)));
             PropertyChanged?.Invoke(this, new(nameof(Status)));
             PropertyChanged?.Invoke(this, new(nameof(Details)));
@@ -19,6 +20,9 @@ public sealed class DocumentTab : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(IsKinoko)));
         };
     }
+
+    // 一度でも入力したタブは、全消去や取り消しで空に戻っても置換しない。
+    public bool IsPlaceholder { get; internal set; }
 
     public Document Document { get; }
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -29,7 +33,12 @@ public sealed class DocumentTab : INotifyPropertyChanged
     public string? FilePath => Document.Path;
     public string Status => IsDirty ? "未保存" : FilePath is null ? "新規文書" : "保存済み";
     public string Details => $"{(IsKinoko ? "Kinoko Markdown　│　" : "")}{GetEncodingName(Document.Encoding)}　│　{GetLineBreakName(Source)}　│　{Source.Replace("\r", "").Replace("\n", "").Length} 文字　{Source.ReplaceLineEndings("\n").Count(c => c == '\n') + 1} 行";
-    public string Mode { get; set; } = "リッチ編集";
+    private string _mode = "リッチ編集";
+    public string Mode
+    {
+        get => _mode;
+        set => _mode = value == "閲覧" ? "リッチ編集" : value;
+    }
 
     /// <summary>画面上端に表示している原文の行（0始まり、端数は行内の位置）。</summary>
     public double TopLine { get; set; }

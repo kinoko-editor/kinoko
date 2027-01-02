@@ -28,6 +28,7 @@ public partial class MainWindow
             // 前回の未保存分を先に案内し、Finderなどから渡された文書はその後に開く。
             await StartRecoveryAsync(DataFolder.Current);
             _isStarted = true;
+            if (_requested.Count == 0 && _model.CreatePlaceholder() is { } blank) AddTab(blank);
             ScheduleRequestedFiles();
         };
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
@@ -61,5 +62,6 @@ public partial class MainWindow
         // 閉じる確認の間に渡された場合は、ウインドウが隠れている。
         Reopen();
         await OpenFilesAsync(paths);
+        if (_requested.Count == 0 && _model.CreatePlaceholder() is { } blank) AddTab(blank);
     }
 }
