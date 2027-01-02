@@ -7,14 +7,12 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kinoko.Core;
-using Kinoko.Markdown;
 
 namespace Kinoko.Mac;
 
 public partial class MainWindow : Window
 {
     private readonly MainWindowViewModel _model = new();
-    private readonly DocumentSpacing _spacing = DocumentSpacing.Default;
     private (DocumentTab Tab, string Mode)? _pendingMode;
     private bool _isUpdating;
     private int _revision;
@@ -28,15 +26,30 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _workflow = new DocumentWorkflow(this);
+        _diagrams = new DiagramRenderer(DiagramHost);
         DataContext = _model;
-        Editor.Edited += (id, source) => _model.Tabs.FirstOrDefault(tab => tab.Id == id)?.Document.Update(source);
+        Editor.Edited += (id, source) =>
+        {
+            if (_model.Tabs.FirstOrDefault(tab => tab.Id == id) is not { } tab) return;
+            tab.Document.Update(source);
+            if (tab == SelectedTab) ScheduleTools();
+        };
+        _model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainWindowViewModel.Zoom)) Viewer.Zoom = Editor.Zoom = _model.Zoom / 100.0;
+        };
         Editor.CompositionChanged += OnCompositionChanged;
         ActualThemeVariantChanged += (_, _) => _ = RefreshAsync();
-        SizeChanged += (_, e) => Tabs.MaxWidth = Math.Max(0, e.NewSize.Width - 142);
+        SizeChanged += (_, e) =>
+        {
+            Tabs.MaxWidth = Math.Max(0, e.NewSize.Width - 142);
+            UpdateToolbar(SelectedTab);
+        };
         Tabs.AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => UpdateArrows());
         foreach (var arrow in new[] { PreviousTabs, FollowingTabs })
             arrow.AddHandler(PointerReleasedEvent, ListTabs, RoutingStrategies.Tunnel);
         Closing += OnClosing;
+        InitializeSearch();
         InitializeRequests();
         UpdateControls();
     }
@@ -86,11 +99,25 @@ public partial class MainWindow : Window
 
     public void Execute(string action)
     {
-        if (SelectedTab is { Mode: not "閲覧" }) _ = Editor.SendAsync(new { action });
+        if (FocusManager?.GetFocusedElement() is TextBox input)
+        {
+            if (action == "undo") input.Undo();
+            else input.Redo();
+        }
+        else if (SelectedTab is { Mode: not "閲覧" })
+        {
+            _ = Editor.SendAsync(new { action });
+        }
     }
 
-    public void UseClipboard(Action<NativeWebViewCommandManager> action)
+    /// <summary>コピーや貼り付けを、カーソルがある検索欄か、表示中の文書で行う。</summary>
+    public void UseClipboard(Action<TextBox> useText, Action<NativeWebViewCommandManager> action)
     {
+        if (FocusManager?.GetFocusedElement() is TextBox input)
+        {
+            useText(input);
+            return;
+        }
         if (_shown is null) return;
         WebPane pane = _shownInViewer ? Viewer : Editor;
         if (pane.TryGetCommandManager() is { } commands) action(commands);
@@ -108,7 +135,7 @@ public partial class MainWindow : Window
     {
         Reopen();
         await MessageDialog.ShowAsync(this, "バージョン情報", "Kinoko Editor - キノコエディタ",
-            $"バージョン {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}\n\nCopyright (c) 2026 kinoko-editor\nMIT Licenseで公開しています。",
+            $"バージョン {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}\n\nCopyright (c) 2026 kinoko-editor\nMIT Licenseで公開しています。\n\n使用している部品のライセンスは、アプリの中の「licenses」フォルダーにあります。Finderでアプリを右クリックし、「パッケージの内容を表示」から「Contents」「Resources」の順に開くと確認できます。",
             ["閉じる"]);
         ScheduleRequestedFiles();
     }
@@ -163,12 +190,15 @@ public partial class MainWindow : Window
         StatusBar.DataContext = tab;
         Mode.IsVisible = StatusBar.IsVisible = TabBar.IsVisible = tab is not null;
         EmptyNotice.IsVisible = tab is null;
+        UpdateToolbar(tab);
         StateChanged?.Invoke();
     }
 
     private void OnCompositionChanged(bool isComposing)
     {
+        _beforeComposition = isComposing && SelectedTab is { } composed ? (composed, composed.Source) : null;
         if (isComposing) return;
+        ScheduleTools();
         ScheduleRequestedFiles();
         var pending = _pendingMode;
         SetPendingMode(null);
@@ -224,6 +254,8 @@ public partial class MainWindow : Window
         if (SelectedTab is not { } tab)
         {
             Viewer.IsVisible = Editor.IsVisible = false;
+            HideSearch();
+            Outline.IsChecked = false;
             return;
         }
         bool viewing = tab.Mode == "閲覧";
@@ -250,11 +282,13 @@ public partial class MainWindow : Window
     {
         string source = tab.Source;
         var directory = Path.GetDirectoryName(tab.FilePath);
-        var html = await Task.Run(() => MacStyle.ApplyTo(MarkdownPreview.Render(source, directory, dark, spacing: _spacing)));
+        var html = await RenderAsync(source, directory, dark);
         if (revision != _revision) return;
         await Viewer.DisplayAsync(html, tab.TopLine);
         if (revision != _revision) return;
         (_shown, _shownInViewer) = (tab, true);
+        await RefreshToolsAsync();
+        if (revision != _revision) return;
         await Editor.ReleaseRichAsync();
         _ = CollectEditorAsync();
     }
@@ -266,7 +300,9 @@ public partial class MainWindow : Window
         await Editor.ShowAsync(tab, dark, _spacing);
         if (revision != _revision) return;
         (_shown, _shownInViewer) = (tab, false);
-        Editor.Focus();
+        if (!SearchPanel.IsKeyboardFocusWithin) Editor.Focus();
+        await RefreshToolsAsync();
+        if (revision != _revision) return;
         // 入力できるようになった後に、表示していない画面の中身を手放す。
         if (tab.Mode == "ソース編集") await Editor.ReleaseRichAsync();
         if (revision != _revision) return;

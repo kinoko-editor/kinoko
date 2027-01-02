@@ -8,10 +8,11 @@ import { isolateHistory } from "@codemirror/commands"
 import { ordered } from "./position.js"
 import { textChanges } from "./text-changes.js"
 import { tokenizeTaskList } from "./task-list.js"
-import { keepsStructure } from "./list-structure.js"
+import { keepsStructure, withoutTrailingBlanks } from "./list-structure.js"
 import { withoutTableBreaks } from "./table-breaks.js"
 import { boundTableStart } from "./table-start.js"
 import { NestedTaskItem } from "./task-item.js"
+import { keepPlainUrls } from "./plain-url.js"
 import { escapeUnderlines, replaceBlocks } from "./blocks.js"
 import { isOpenFence, splitGap } from "./blank-lines.js"
 import { LineFormat, isolateLines } from "./line-format.js"
@@ -164,6 +165,7 @@ const editor = new Editor({
     sync(blocks.map(block => block.raw + block.gap).join(""))
   }
 })
+keepPlainUrls(editor.markdown)
 
 function serializeBlock(node) {
   if (node.type.name === "protectedBlock") return node.attrs.raw
@@ -189,8 +191,10 @@ function parseBlock(token, raw) {
   if (content?.length !== 1) return protect()
   if (content[0].type === "localImage") return { type: "paragraph", content }
   // 書き戻すと構造が変わるリストや引用は、編集で原文を壊さないよう保護する。
-  if (["list", "taskList", "blockquote"].includes(token.type) &&
-      !keepsStructure(raw, editor.markdown.serialize(content[0]))) return protect()
+  if (["list", "taskList", "blockquote"].includes(token.type)) {
+    const list = withoutTrailingBlanks(content[0])
+    return keepsStructure(raw, editor.markdown.serialize(list)) ? list : protect()
+  }
   return content[0]
 }
 

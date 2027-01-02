@@ -1,9 +1,9 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
+using Kinoko.Core;
 using Kinoko.Markdown;
 
 namespace Kinoko.App;
@@ -14,12 +14,9 @@ namespace Kinoko.App;
 internal sealed class DiagramRenderer : IDisposable
 {
     private const string Origin = "https://diagram.invalid/";
-    private const int MaxCache = 200;
     private static readonly nint MessageWindow = -3;
     private static readonly TimeSpan DiagramLimit = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan TotalLimit = TimeSpan.FromSeconds(15);
-    private readonly Dictionary<(string Code, bool Dark), DiagramImage> _cache = [];
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly DiagramCache _cache;
     private CoreWebView2Controller? _controller;
     private TaskCompletionSource<DiagramImage>? _result;
     private int _id;
@@ -27,40 +24,9 @@ internal sealed class DiagramRenderer : IDisposable
 
     private sealed record Reply(int Id, string? Svg, string? Error);
 
-    /// <summary>図を描く。失敗した図も理由を付けて返し、文書のほかの部分は表示できるようにする。</summary>
-    public async Task<IReadOnlyDictionary<string, DiagramImage>> RenderAsync(IReadOnlyList<string> codes, bool dark)
-    {
-        var images = new Dictionary<string, DiagramImage>();
-        if (codes.Count == 0) return images;
-        await _gate.WaitAsync();
-        try
-        {
-            var watch = Stopwatch.StartNew();
-            foreach (var code in codes.Distinct())
-            {
-                if (!_cache.TryGetValue((code, dark), out var image))
-                {
-                    if (watch.Elapsed > TotalLimit)
-                    {
-                        images[code] = new(null, "図の数が多いか複雑なため、描画を中止しました。");
-                        continue;
-                    }
-                    (image, bool keep) = await DrawAsync(code, dark);
-                    if (keep)
-                    {
-                        if (_cache.Count >= MaxCache) _cache.Clear();
-                        _cache[(code, dark)] = image;
-                    }
-                }
-                images[code] = image;
-            }
-        }
-        finally
-        {
-            _gate.Release();
-        }
-        return images;
-    }
+    public DiagramRenderer() => _cache = new(DrawAsync);
+
+    public Task<IReadOnlyDictionary<string, DiagramImage>> RenderAsync(IReadOnlyList<string> codes, bool dark) => _cache.RenderAsync(codes, dark);
 
     private async Task<(DiagramImage Image, bool Keep)> DrawAsync(string code, bool dark)
     {

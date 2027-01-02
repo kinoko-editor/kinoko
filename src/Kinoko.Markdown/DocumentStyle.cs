@@ -36,4 +36,32 @@ public static class DocumentStyle
             {{root}} :is(a,.link){color:var(--accent);text-decoration:underline}
             """;
     }
+
+    /// <summary>リッチ編集とソース編集の画面全体の書式。codeFontsはソース編集に使う書体。</summary>
+    public static string GetEditor(string codeFonts) => $$"""
+            body{margin:0;font-size:16px;{{LightColors}}}
+            html:has(body.dark){color-scheme:dark}body.dark{ {{DarkColors}} }
+            .cm-editor{height:100vh}.cm-scroller{font-family:{{codeFonts}},monospace!important;line-height:1.7!important}
+            .cm-content{padding:16px 0!important}.cm-line{padding:0 16px!important}
+            .cm-editor.cm-focused{outline:none}.cm-gutters{padding-top:0}
+            .dark .cm-gutters{background:#243237;color:#bed0d4}
+            .dark .cm-cursor{border-left-color:white}
+            [hidden]{display:none!important}
+            ::highlight(kinoko-match){background:#ffe27a;color:#172f36}::highlight(kinoko-current){background:#ff9f45;color:#172f36}
+            .kinoko-match{background:#ffe27a;color:#172f36}.kinoko-current{background:#ff9f45;color:#172f36}
+            .kinoko-match *,.kinoko-current *{color:inherit}
+            dialog{color:inherit;background:inherit;border:1px solid #839b99;border-radius:9px;padding:22px}
+            dialog::backdrop{background:#152f3545}dialog input{display:block;margin:4px 0 16px;width:310px}
+            dialog input,dialog button{font:inherit;padding:6px}
+            {{Get(".tiptap")}}
+            .tiptap{min-height:55vh;outline:none}
+            .tiptap .ProseMirror-selectednode{outline:2px solid #148979}
+            .tiptap.ProseMirror pre{white-space:pre}.tiptap.ProseMirror pre.protected{white-space:pre-wrap;border-radius:0}
+            .tiptap col{min-width:0!important}
+            /* 空行を挟むチェックリストは項目ごとに分かれるため、閲覧と同じく1つのリストに見せる。 */
+            .tiptap ul[data-type=taskList]+ul[data-type=taskList]{margin-top:-1em}
+            .protected,[role=status]{background:#859ba322;padding:10px;border-left:3px solid #709189}
+            .protected:before{content:"保護中 · ソース編集で変更できます";display:block;font:13px sans-serif;margin-bottom:6px}
+            [role=status]{position:sticky;top:0;z-index:2}
+            """;
 }

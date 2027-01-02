@@ -26,6 +26,12 @@ internal static unsafe partial class NativeApp
     public static void HideOthers() => Send("hideOtherApplications:");
     public static void ShowAll() => Send("unhideAllApplications:");
 
+    /// <summary>Web画面の表示の倍率を変える。</summary>
+    public static void SetPageZoom(nint webView, double zoom) => SetNumber(webView, GetSelector("setPageZoom:"), zoom);
+
+    /// <summary>キー入力の受け取り先を、Web画面からAvaloniaの部品に戻す。</summary>
+    public static void TakeKeyInput(nint window, nint view) => SendMessage(window, GetSelector("makeFirstResponder:"), view);
+
     /// <summary>WebKitに取り消しの履歴を記録させない。文書の履歴と二重になり、Command+Zで本文と原文が食い違うため。</summary>
     public static void DisableNativeUndo(nint webView)
     {
@@ -141,19 +147,19 @@ internal static unsafe partial class NativeApp
     private static nint GetMainMenu() =>
         SendMessage(SendMessage(GetClass("NSApplication"), GetSelector("sharedApplication")), GetSelector("mainMenu"));
 
-    private static nint CreateString(string value) => SendMessage(GetClass("NSString"), GetSelector("stringWithUTF8String:"), value);
+    internal static nint CreateString(string value) => SendMessage(GetClass("NSString"), GetSelector("stringWithUTF8String:"), value);
 
     private static void Send(string action) =>
         SendMessage(SendMessage(GetClass("NSApplication"), GetSelector("sharedApplication")), GetSelector(action), 0);
 
     [LibraryImport(Library, EntryPoint = "objc_getClass", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial nint GetClass(string name);
+    internal static partial nint GetClass(string name);
 
     [LibraryImport(Library, EntryPoint = "sel_registerName", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial nint GetSelector(string name);
+    internal static partial nint GetSelector(string name);
 
     [LibraryImport(Library, EntryPoint = "objc_msgSend")]
-    private static partial nint SendMessage(nint target, nint selector);
+    internal static partial nint SendMessage(nint target, nint selector);
 
     [LibraryImport(Library, EntryPoint = "objc_msgSend")]
     [return: MarshalAs(UnmanagedType.I1)]
@@ -173,10 +179,13 @@ internal static unsafe partial class NativeApp
     private static partial nint ReplaceMethod(nint type, nint selector, nint implementation, string types);
 
     [LibraryImport(Library, EntryPoint = "objc_msgSend")]
-    private static partial nint SendMessage(nint target, nint selector, nint sender);
+    internal static partial nint SendMessage(nint target, nint selector, nint sender);
 
     [LibraryImport(Library, EntryPoint = "objc_msgSend", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial nint SendMessage(nint target, nint selector, string text);
+    internal static partial nint SendMessage(nint target, nint selector, string text);
+
+    [LibraryImport(Library, EntryPoint = "objc_msgSend")]
+    internal static partial void SetNumber(nint target, nint selector, double value);
 
     [LibraryImport(CoreVideo, EntryPoint = "CVDisplayLinkCreateWithActiveCGDisplays")]
     private static partial int CreateDisplayLink(out nint link);

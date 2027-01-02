@@ -6,7 +6,7 @@ import { TaskList } from "@tiptap/extension-list"
 import { Markdown } from "@tiptap/markdown"
 import { NestedTaskItem } from "./task-item.js"
 import { tokenizeTaskList } from "./task-list.js"
-import { keepsStructure } from "./list-structure.js"
+import { keepsStructure, withoutTrailingBlanks } from "./list-structure.js"
 
 const { markdownTokenizer } = TaskList.config
 const list = TaskList.extend({
@@ -70,4 +70,16 @@ test("書き戻しで変わる構造だけを見分ける", () => {
   ]
   for (const [source, rendered] of same) assert.ok(keepsStructure(source, rendered), source)
   for (const [source, rendered] of changed) assert.ok(!keepsStructure(source, rendered), source)
+})
+
+test("項目の末尾の空の段落だけを取り除く", () => {
+  const text = { type: "paragraph", content: [{ type: "text", text: "あ" }] }
+  const blank = { type: "paragraph", content: [] }
+  const list = (type, ...items) => ({ type, content: items.map(content => ({ type: type === "taskList" ? "taskItem" : "listItem", content })) })
+  assert.deepEqual(withoutTrailingBlanks(list("bulletList", [text, blank, blank], [text])), list("bulletList", [text], [text]))
+  assert.deepEqual(withoutTrailingBlanks(list("taskList", [text, blank])), list("taskList", [text]))
+  assert.deepEqual(withoutTrailingBlanks(list("bulletList", [text, list("orderedList", [text, blank]), blank])),
+    list("bulletList", [text, list("orderedList", [text])]))
+  // 空の項目と、途中の空の段落は残す。
+  assert.deepEqual(withoutTrailingBlanks(list("bulletList", [blank], [text, blank, text])), list("bulletList", [blank], [text, blank, text]))
 })
