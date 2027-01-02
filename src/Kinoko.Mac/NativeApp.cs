@@ -13,6 +13,10 @@ internal static unsafe partial class NativeApp
     // Web画面が元から持つ、ショートカットの処理。
     private static delegate* unmanaged<nint, nint, nint, byte> _handleShortcut;
 
+    // Web画面が元から持つ、クリックの処理と、Web画面ごとの押した回数。
+    private static delegate* unmanaged<nint, nint, nint, void> _handleClick;
+    private static readonly Dictionary<nint, int> _clicks = [];
+
     // Web画面が元から持つ、ドラッグの処理。セレクターで引く。
     private static readonly Dictionary<nint, nint> _handleDrag = [];
 
@@ -59,6 +63,25 @@ internal static unsafe partial class NativeApp
     {
         var menu = GetMainMenu();
         return menu != 0 && IsTrue(menu, selector, keyEvent) ? (byte)1 : _handleShortcut(webView, selector, keyEvent);
+    }
+
+    /// <summary>Web画面を押した回数を数える。押した知らせは、本文の処理が遅れると、後から出した命令よりも遅く届くため。</summary>
+    public static void CountClicks(nint webView)
+    {
+        if (_handleClick != null) return;
+        var type = GetObjectClass(webView);
+        var selector = GetSelector("mouseDown:");
+        _handleClick = (delegate* unmanaged<nint, nint, nint, void>)GetImplementation(type, selector);
+        ReplaceMethod(type, selector, (nint)(delegate* unmanaged<nint, nint, nint, void>)&HandleClick, "v@:@");
+    }
+
+    public static int GetClickCount(nint webView) => _clicks.GetValueOrDefault(webView);
+
+    [UnmanagedCallersOnly]
+    private static void HandleClick(nint webView, nint selector, nint mouseEvent)
+    {
+        _clicks[webView] = GetClickCount(webView) + 1;
+        _handleClick(webView, selector, mouseEvent);
     }
 
     /// <summary>
