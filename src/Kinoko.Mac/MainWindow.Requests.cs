@@ -22,8 +22,11 @@ public partial class MainWindow
 
     private void InitializeRequests()
     {
-        Opened += (_, _) =>
+        Opened += async (_, _) =>
         {
+            if (_isStarted) return;
+            // 前回の未保存分を先に案内し、Finderなどから渡された文書はその後に開く。
+            await StartRecoveryAsync(DataFolder.Current);
             _isStarted = true;
             ScheduleRequestedFiles();
         };

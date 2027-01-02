@@ -22,7 +22,7 @@
     "type": "module",
     "scripts": {
         "build": "node build.mjs",
-        "test": "node --test line-breaks.test.js position.test.js text-changes.test.js task-list.test.js table-start.test.js table-breaks.test.js task-item.test.js list-structure.test.js blocks.test.js blank-lines.test.js line-format.test.js"
+        "test": "node --test line-breaks.test.js position.test.js text-changes.test.js task-list.test.js table-start.test.js table-breaks.test.js task-item.test.js list-structure.test.js blocks.test.js blank-lines.test.js line-format.test.js plain-url.test.js"
     },
     "devDependencies": {
         "esbuild": "0.28.2"

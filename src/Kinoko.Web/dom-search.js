@@ -47,3 +47,28 @@ export function rangeIn(segment, start, length) {
   range.setEnd(...locate(start + length, true))
   return range
 }
+
+// 閲覧画面の検索。画面側には何も残さず、呼ばれるたびに本文を集め直す。
+export function readPage() {
+  const segments = collect()
+  const visible = segments.findIndex(segment => rangeIn(segment, 0, segment.text.length).getBoundingClientRect().bottom > 0)
+  return { segments: segments.map(({ text }) => ({ text, isProtected: false })), originSegment: Math.max(0, visible), originOffset: 0 }
+}
+
+export function markPage(ranges, index, scroll) {
+  const segments = collect()
+  const found = ranges.map(({ segment, start, length }) =>
+    start + length <= segments[segment]?.text.length ? rangeIn(segments[segment], start, length) : null)
+  if (found.includes(null)) return false
+  paint(found, index)
+  if (scroll && found[index]) reveal(found[index])
+  return true
+}
+
+export function leavePage(range) {
+  const segment = range && collect()[range.segment]
+  paint([], -1)
+  if (!segment) return
+  getSelection().removeAllRanges()
+  getSelection().addRange(rangeIn(segment, range.start, range.length))
+}

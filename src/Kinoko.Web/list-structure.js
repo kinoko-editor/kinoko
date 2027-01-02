@@ -26,6 +26,16 @@ function structure(source) {
   return unseparatedLists(tokens) + html
 }
 
+// 項目の間に続けて空けた空行は、閲覧では表示されない。編集部品は項目の末尾の空の段落として読み込むため、取り除いて表示をそろえる。
+export function withoutTrailingBlanks(node) {
+  if (!node.content) return node
+  const content = node.content.map(withoutTrailingBlanks)
+  if (["listItem", "taskItem"].includes(node.type)) {
+    while (content.length > 1 && content.at(-1).type === "paragraph" && !content.at(-1).content?.length) content.pop()
+  }
+  return { ...node, content }
+}
+
 // リッチ編集で書き戻したときに、項目の入れ子や種類が変わらないかを、編集部品とは別の解析で確かめる。
 export function keepsStructure(source, rendered) {
   return structure(source) === structure(rendered)

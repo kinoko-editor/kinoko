@@ -11,6 +11,7 @@ internal abstract class WebPane : NativeWebView
     private readonly SemaphoreSlim _loading = new(1, 1);
     private TaskCompletionSource _loaded = new();
     private bool _allowed;
+    private double _zoom = 1;
 
     protected WebPane()
     {
@@ -29,6 +30,17 @@ internal abstract class WebPane : NativeWebView
         NewWindowRequested += (_, e) => e.Handled = true;
     }
 
+    /// <summary>表示の倍率。1で等倍。</summary>
+    public double Zoom
+    {
+        get => _zoom;
+        set
+        {
+            _zoom = value;
+            if (TryGetPlatformHandle() is IAppleWKWebViewPlatformHandle handle) NativeApp.SetPageZoom(handle.WKWebView, value);
+        }
+    }
+
     protected async Task LoadAsync(string html)
     {
         // 前の読み込みの完了を、次の読み込みの完了と取り違えない。
@@ -44,6 +56,7 @@ internal abstract class WebPane : NativeWebView
                 NativeApp.DisableNativeUndo(handle.WKWebView);
                 NativeApp.PreferMenuShortcuts(handle.WKWebView);
                 NativeApp.ReceiveFileDrops(handle.WKWebView);
+                NativeApp.SetPageZoom(handle.WKWebView, _zoom);
             }
         }
         finally

@@ -32,6 +32,7 @@ public partial class App : Application
                 e.Cancel = true;
                 await QuitAsync();
             };
+            desktop.Exit += (_, _) => window.CloseRecovery();
             if (this.TryGetFeature<IActivatableLifetime>() is { } activation)
                 activation.Activated += (_, e) =>
                 {

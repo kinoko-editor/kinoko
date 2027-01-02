@@ -18,26 +18,40 @@ addEventListener("keydown", event => {
 
 // WebKitは、確認画面や操作バーから戻るとカーソルを本文の先頭へ移す。離れたときの位置に戻す。
 {
-  let left, returning
+  let left, returning, waiting
   const find = () => document.querySelector(".tiptap")?.editor?.view
-  addEventListener("blur", event => {
-    if (event.target !== window) return
+  const keep = () => {
     const state = find()?.state
     left = state && { doc: state.doc, selection: state.selection }
-  }, true)
-  addEventListener("focus", event => {
-    if (event.target !== window) return
-    const view = find(), place = left
-    left = null
+  }
+  const restore = () => {
+    const view = find(), place = left, data = waiting
+    left = waiting = null
     // 離れている間に文書や表示を切り替えた場合は、切り替えた側の位置を使う。
-    if (!place || view?.state.doc !== place.doc) return
-    clearTimeout(returning)
-    returning = setTimeout(() => {
-      if (view.state.doc !== place.doc || document.activeElement !== view.dom) return
+    if (place && view.state.doc === place.doc && (data || document.activeElement === view.dom)) {
       if (!view.state.selection.eq(place.selection)) view.dispatch(view.state.tr.setSelection(place.selection))
       view.focus()
-    }, 0)
-  }, true)
+    }
+    if (data) window.kinokoHost(data)
+  }
+  const schedule = delay => {
+    clearTimeout(returning)
+    returning = setTimeout(restore, delay)
+  }
+  addEventListener("blur", event => { if (event.target === window) keep() }, true)
+  addEventListener("focus", event => { if (event.target === window) schedule(0) }, true)
   // 本文をクリックして戻った場合は、クリックした位置を使う。
-  addEventListener("mousedown", () => clearTimeout(returning), true)
+  addEventListener("mousedown", () => {
+    clearTimeout(returning)
+    left = null
+  }, true)
+
+  // 操作バーから選んだ書式は、本文に戻って選択範囲を取り戻してから付ける。本文に戻る前に呼ぶ。
+  window.kinokoHold = () => { if (!left || document.hasFocus()) keep() }
+  // 検索や目次が本文の位置を変えた後に呼び、戻る位置を新しい位置に替える。
+  window.kinokoMoved = () => { if (left) keep() }
+  window.kinokoFormat = data => {
+    waiting = data
+    schedule(document.hasFocus() ? 0 : 300)
+  }
 }

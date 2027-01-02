@@ -27,28 +27,49 @@ internal static class MainMenu
         var close = Item("閉じる", new(Key.W, KeyModifiers.Meta), window.CloseTabOrWindowAsync);
         var save = Item("保存", new(Key.S, KeyModifiers.Meta), window.SaveAsync);
         var saveAs = Item("名前を付けて保存…", new(Key.S, KeyModifiers.Meta | KeyModifiers.Shift), window.SaveAsAsync);
+        var print = Item("印刷…", new(Key.P, KeyModifiers.Meta), window.PrintAsync);
         var undo = Item("元に戻す", new(Key.Z, KeyModifiers.Meta), () => window.Execute("undo"));
         var redo = Item("やり直す", new(Key.Z, KeyModifiers.Meta | KeyModifiers.Shift), () => window.Execute("redo"));
-        var copy = Item("コピー", new(Key.C, KeyModifiers.Meta), () => window.UseClipboard(commands => commands.Copy()));
-        var cut = Item("切り取り", new(Key.X, KeyModifiers.Meta), () => window.UseClipboard(commands => commands.Cut()));
-        var paste = Item("貼り付け", new(Key.V, KeyModifiers.Meta), () => window.UseClipboard(commands => commands.Paste()));
-        var selectAll = Item("すべてを選択", new(Key.A, KeyModifiers.Meta), () => window.UseClipboard(commands => commands.SelectAll()));
+        var cut = Item("切り取り", new(Key.X, KeyModifiers.Meta), () => window.UseClipboard(input => input.Cut(), commands => commands.Cut()));
+        var copy = Item("コピー", new(Key.C, KeyModifiers.Meta), () => window.UseClipboard(input => input.Copy(), commands => commands.Copy()));
+        var paste = Item("貼り付け", new(Key.V, KeyModifiers.Meta), () => window.UseClipboard(input => input.Paste(), commands => commands.Paste()));
+        var selectAll = Item("すべてを選択", new(Key.A, KeyModifiers.Meta), () => window.UseClipboard(input => input.SelectAll(), commands => commands.SelectAll()));
+        var bold = Item("太字", new(Key.B, KeyModifiers.Meta), () => window.Format("bold"));
+        var italic = Item("斜体", new(Key.I, KeyModifiers.Meta), () => window.Format("italic"));
+        var search = Item("検索", new(Key.F, KeyModifiers.Meta), () => window.ShowSearchAsync(false));
+        var replace = Item("置換", new(Key.F, KeyModifiers.Meta | KeyModifiers.Alt), () => window.ShowSearchAsync(true));
+        NativeMenuItem[] inserts =
+        [
+            Item("表", null, () => window.Format("table")),
+            Item("画像", null, () => window.Format("image")),
+            Item("リンク", null, () => window.Format("link")),
+            Item("コードブロック", null, () => window.Format("block"))
+        ];
+        var outline = Item("目次", null, window.ToggleOutline);
+        outline.ToggleType = MenuItemToggleType.CheckBox;
         NativeMenuItem[] modes = [.. window.Modes.Select((mode, index) =>
         {
             var item = Item(mode, new(Key.D1 + index, KeyModifiers.Meta), () => window.RequestMode(mode));
             item.ToggleType = MenuItemToggleType.Radio;
             return item;
         })];
+        var zoomIn = Item("拡大", null, window.ZoomIn);
+        var zoomOut = Item("縮小", null, window.ZoomOut);
         var nextTab = Item("次のタブ", new(Key.Tab, KeyModifiers.Control), window.SelectNextTab);
 
         var theme = Item("配色切替", null, window.ToggleTheme);
+        var spacing = Item("行間と間隔…", new(Key.OemComma, KeyModifiers.Meta), window.OpenSpacingAsync);
+
+        var help = Item("使い方", null, window.OpenHelpAsync);
 
         NativeMenu.SetMenu(window,
         [
-            Group("ファイル", create, open, recent, new NativeMenuItemSeparator(), close, save, saveAs),
-            Group("編集", undo, redo, new NativeMenuItemSeparator(), cut, copy, paste, selectAll),
-            Group("表示", [.. modes, new NativeMenuItemSeparator(), nextTab]),
-            Group("設定", theme)
+            Group("ファイル", create, open, recent, new NativeMenuItemSeparator(), close, save, saveAs, new NativeMenuItemSeparator(), print),
+            Group("編集", undo, redo, new NativeMenuItemSeparator(), cut, copy, paste, selectAll, new NativeMenuItemSeparator(), bold, italic, new NativeMenuItemSeparator(), search, replace),
+            Group("挿入", inserts),
+            Group("表示", [outline, .. modes, new NativeMenuItemSeparator(), zoomIn, zoomOut, new NativeMenuItemSeparator(), nextTab]),
+            Group("設定", theme, spacing),
+            Group("ヘルプ", help)
         ]);
 
         // 閲覧中は変更につながる操作を選べないようにする。
@@ -56,9 +77,13 @@ internal static class MainMenu
         {
             var mode = window.SelectedTab?.Mode;
             bool busy = window.IsBusy;
-            create.IsEnabled = open.IsEnabled = recent.IsEnabled = close.IsEnabled = theme.IsEnabled = !busy;
-            undo.IsEnabled = redo.IsEnabled = cut.IsEnabled = paste.IsEnabled = !busy && mode is not (null or "閲覧");
-            save.IsEnabled = saveAs.IsEnabled = copy.IsEnabled = selectAll.IsEnabled = !busy && mode is not null;
+            create.IsEnabled = open.IsEnabled = recent.IsEnabled = close.IsEnabled = theme.IsEnabled = spacing.IsEnabled = help.IsEnabled = !busy;
+            // 閲覧中でも、検索欄の文字は編集できる。
+            undo.IsEnabled = redo.IsEnabled = cut.IsEnabled = paste.IsEnabled = !busy && mode is not null && (mode != "閲覧" || window.IsTextBoxFocused);
+            save.IsEnabled = saveAs.IsEnabled = print.IsEnabled = copy.IsEnabled = selectAll.IsEnabled = search.IsEnabled = replace.IsEnabled = outline.IsEnabled =
+                zoomIn.IsEnabled = zoomOut.IsEnabled = !busy && mode is not null;
+            outline.IsChecked = window.IsOutlineOpen;
+            foreach (var item in inserts.Concat([bold, italic])) item.IsEnabled = !busy && mode == "リッチ編集";
             foreach (var item in modes)
             {
                 item.IsEnabled = !busy && mode is not null;

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Styling;
 using Kinoko.Core;
+using Kinoko.Markdown;
 
 namespace Kinoko.Mac;
 
@@ -18,6 +19,7 @@ public partial class MainWindow
         _recent = new RecentFiles(Path.Combine(folder, "recent.json"));
         _settings = new SettingsFile(Path.Combine(folder, "settings.json"));
         _saved = _settings.Load();
+        _spacing = DocumentSpacing.Create(_saved.Line, _saved.Gap, _saved.Justify);
         ApplyTheme();
     }
 

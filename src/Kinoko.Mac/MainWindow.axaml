@@ -35,6 +35,36 @@
             <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
             <Setter Property="Foreground" Value="{DynamicResource Accent}" />
         </Style>
+        <Style Selector="Border.divider">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Margin" Value="6,0" />
+            <Setter Property="Background" Value="#668CA9A3" />
+        </Style>
+        <Style Selector="Path.icon">
+            <Setter Property="StrokeThickness" Value="1.3" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Stroke" Value="{Binding $self.(TextElement.Foreground)}" />
+        </Style>
+        <Style Selector="ListBox#Headings ListBoxItem">
+            <Setter Property="Padding" Value="6,5" />
+            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="ListBox#Headings ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="ListBox#Headings ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="Foreground" Value="{DynamicResource HoverInk}" />
+        </Style>
+        <Style Selector="ListBox#Headings ListBoxItem:focus /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="Foreground" Value="{DynamicResource HoverInk}" />
+        </Style>
         <Style Selector="DockPanel#StatusBar TextBlock">
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="10,0" />
@@ -60,6 +90,24 @@
                             </ResourceDictionary>
                         </ComboBox.Resources>
                     </ComboBox>
+                    <StackPanel x:Name="SearchButtons" DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Border Classes="divider" />
+                        <Button Content="検索　⌘F" Click="OnSearchClick" ToolTip.Tip="検索（⌘F）" AutomationProperties.Name="検索" />
+                        <Button Content="置換" Click="OnReplaceClick" ToolTip.Tip="置換（⌥⌘F）" />
+                    </StackPanel>
+                    <Button x:Name="Overflow" DockPanel.Dock="Right" Content="その他 ▾" AutomationProperties.Name="その他">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuItem Header="目次" Click="OnOutlineClick" />
+                                <MenuItem x:Name="MoreBold" Header="太字" Tag="bold" Click="OnFormatClick" />
+                                <MenuItem x:Name="MoreItalic" Header="斜体" Tag="italic" Click="OnFormatClick" />
+                                <MenuItem x:Name="MoreStrike" Header="取り消し線" Tag="strike" Click="OnFormatClick" />
+                                <MenuItem x:Name="MoreBullet" Header="箇条書き" Tag="bullet" Click="OnFormatClick" />
+                                <MenuItem x:Name="MoreTable" Header="表" Tag="table" Click="OnFormatClick" />
+                                <MenuItem x:Name="MoreImage" Header="画像" Tag="image" Click="OnFormatClick" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                     <StackPanel Orientation="Horizontal">
                         <Button Click="OnNewClick" ToolTip.Tip="新規作成（⌘N）" AutomationProperties.Name="新規作成">
                             <StackPanel Orientation="Horizontal" Spacing="7">
@@ -75,6 +123,70 @@
                                 <TextBlock Text="開く" />
                             </StackPanel>
                         </Button>
+                        <Border Classes="divider" />
+                        <ToggleButton x:Name="Outline" ToolTip.Tip="目次の表示・非表示" AutomationProperties.Name="目次">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Path Classes="icon" Data="M0,1.5 L13,1.5 M3,6 L13,6 M3,10.5 L13,10.5" />
+                                <TextBlock Text="目次" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <StackPanel x:Name="Formatting" Orientation="Horizontal" IsVisible="False">
+                            <Border Classes="divider" />
+                            <Button Content="段落 ▾" AutomationProperties.Name="段落">
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                        <MenuItem Header="段落" Tag="paragraph" Click="OnFormatClick" />
+                                        <MenuItem Header="見出し 1" Tag="h1" Click="OnFormatClick" />
+                                        <MenuItem Header="見出し 2" Tag="h2" Click="OnFormatClick" />
+                                        <MenuItem Header="見出し 3" Tag="h3" Click="OnFormatClick" />
+                                        <MenuItem Header="見出し 4" Tag="h4" Click="OnFormatClick" />
+                                        <MenuItem Header="見出し 5" Tag="h5" Click="OnFormatClick" />
+                                        <MenuItem Header="見出し 6" Tag="h6" Click="OnFormatClick" />
+                                        <MenuItem Header="番号付きリスト" Tag="ordered" Click="OnFormatClick" />
+                                        <MenuItem Header="タスクリスト" Tag="task" Click="OnFormatClick" />
+                                        <MenuItem Header="引用" Tag="quote" Click="OnFormatClick" />
+                                        <MenuItem Header="リンク" Tag="link" Click="OnFormatClick" />
+                                        <MenuItem Header="表の行を追加" Tag="table" Click="OnFormatClick" />
+                                        <MenuItem Header="表の列を追加" Tag="column" Click="OnFormatClick" />
+                                        <MenuItem Header="表の行を削除" Tag="removeRow" Click="OnFormatClick" />
+                                        <MenuItem Header="表の列を削除" Tag="removeColumn" Click="OnFormatClick" />
+                                        <MenuItem Header="表を削除" Tag="removeTable" Click="OnFormatClick" />
+                                        <MenuItem Header="水平線" Tag="rule" Click="OnFormatClick" />
+                                        <MenuItem Header="インラインコード" Tag="code" Click="OnFormatClick" />
+                                        <MenuItem Header="コードブロック" Tag="block" Click="OnFormatClick" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                            <StackPanel x:Name="FormatButtons" Orientation="Horizontal">
+                                <Border Classes="divider" />
+                                <Button Content="B" FontWeight="Bold" Tag="bold" Click="OnFormatClick" ToolTip.Tip="太字（⌘B）" AutomationProperties.Name="太字" />
+                                <!-- 標準の書体には斜体がないため、斜体のある書体で示す。 -->
+                                <Button Content="I" FontFamily="Helvetica Neue" FontStyle="Italic" Tag="italic" Click="OnFormatClick" ToolTip.Tip="斜体（⌘I）" AutomationProperties.Name="斜体" />
+                                <Button Tag="strike" Click="OnFormatClick" ToolTip.Tip="取り消し線" AutomationProperties.Name="取り消し線">
+                                    <TextBlock Text="S" TextDecorations="Strikethrough" />
+                                </Button>
+                                <Border Classes="divider" />
+                                <Button Tag="bullet" Click="OnFormatClick" AutomationProperties.Name="箇条書き">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <Path Classes="icon" Data="M0,1.5 L1.5,1.5 M4,1.5 L13,1.5 M0,6 L1.5,6 M4,6 L13,6 M0,10.5 L1.5,10.5 M4,10.5 L13,10.5" />
+                                        <TextBlock Text="箇条書き" />
+                                    </StackPanel>
+                                </Button>
+                                <Border Classes="divider" />
+                                <Button Tag="table" Click="OnFormatClick" AutomationProperties.Name="表">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <Path Classes="icon" Data="M0,0 L13,0 L13,12 L0,12 Z M0,4 L13,4 M0,8 L13,8 M6.5,0 L6.5,12" />
+                                        <TextBlock Text="表" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Tag="image" Click="OnFormatClick" AutomationProperties.Name="画像">
+                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                        <Path Classes="icon" Data="M0,0 L14,0 L14,12 L0,12 Z M0,10 L4.5,5 L8,9 L10,7 L14,11 M9.5,3 L10.5,3 L10.5,4 L9.5,4 Z" />
+                                        <TextBlock Text="画像" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -83,7 +195,13 @@
                    Background="{DynamicResource Panel}">
             <TextBlock Text="{Binding Name}" MaxWidth="320" TextTrimming="CharacterEllipsis" />
             <TextBlock Text="{Binding Status}" />
+            <TextBlock x:Name="RecoveryWarning" Text="⚠ 復元用データを更新できません" IsVisible="False" />
             <TextBlock x:Name="ModeName" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button MinHeight="26" Margin="0" Content="−" Click="OnZoomOutClick" ToolTip.Tip="縮小" AutomationProperties.Name="縮小" />
+                <TextBlock Text="{Binding $parent[Window].((core:MainWindowViewModel)DataContext).Zoom, StringFormat={}{0}%}" />
+                <Button MinHeight="26" Margin="0" Content="＋" Click="OnZoomInClick" ToolTip.Tip="拡大" AutomationProperties.Name="拡大" />
+            </StackPanel>
             <TextBlock HorizontalAlignment="Right" Text="{Binding Details}" />
         </DockPanel>
         <StackPanel x:Name="TabBar" DockPanel.Dock="Top" Orientation="Horizontal" Background="{DynamicResource Panel}">
@@ -108,6 +226,30 @@
             <Button x:Name="FollowingTabs" Content="▶" Click="OnScrollTabs" AutomationProperties.Name="右へスクロール" ToolTip.Tip="右へ移動（右クリックでタブ一覧）" />
             <Button Content="＋" Click="OnNewClick" ToolTip.Tip="新規作成（⌘N）" AutomationProperties.Name="新規作成" />
         </StackPanel>
+        <Border x:Name="SearchPanel" DockPanel.Dock="Top" IsVisible="False" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Muted}"
+                BorderThickness="0,0,0,1" Padding="12,4" KeyDown="OnSearchKey">
+            <Grid ColumnDefinitions="Auto,250,*,Auto" RowDefinitions="Auto,Auto">
+                <TextBlock Text="検索" VerticalAlignment="Center" Margin="0,0,14,0" />
+                <TextBox x:Name="SearchBox" Grid.Column="1" Margin="0,2" VerticalContentAlignment="Center" AutomationProperties.Name="検索する文字列" />
+                <WrapPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock x:Name="SearchStatus" MinWidth="64" Margin="10,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    <Button Content="↑" Click="OnPreviousMatchClick" ToolTip.Tip="前の一致（Shift+Enter）" AutomationProperties.Name="前の一致" />
+                    <Button Content="↓" Click="OnNextMatchClick" ToolTip.Tip="次の一致（Enter）" AutomationProperties.Name="次の一致" />
+                    <CheckBox x:Name="MatchCase" MinWidth="0" Content="Aa" Margin="10,0" ToolTip.Tip="大文字と小文字を区別する" AutomationProperties.Name="大文字と小文字を区別する" />
+                    <CheckBox x:Name="UseRegex" MinWidth="0" Content="正規表現" Margin="6,0,10,0" />
+                    <CheckBox x:Name="ReplaceToggle" MinWidth="0" Content="置換欄" Margin="6,0" ToolTip.Tip="置換欄を表示する" />
+                </WrapPanel>
+                <Button Grid.Column="3" VerticalAlignment="Top" Content="×" Click="OnCloseSearchClick" ToolTip.Tip="閉じる（esc）" AutomationProperties.Name="検索を閉じる" />
+                <TextBlock Grid.Row="1" Text="置換後" VerticalAlignment="Center" Margin="0,0,14,0" IsVisible="{Binding #ReplaceToggle.IsChecked}" />
+                <TextBox x:Name="ReplaceBox" Grid.Row="1" Grid.Column="1" Margin="0,2" VerticalContentAlignment="Center" ToolTip.Tip="空欄の場合は削除"
+                         AutomationProperties.Name="置換後の文字列" IsVisible="{Binding #ReplaceToggle.IsChecked}" />
+                <WrapPanel Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Margin="8,0" IsVisible="{Binding #ReplaceToggle.IsChecked}">
+                    <Button x:Name="ReplaceOne" Content="置換" IsEnabled="False" Click="OnReplaceOneClick" Background="{DynamicResource Paper}" />
+                    <Button x:Name="ReplaceAll" Content="すべて置換" IsEnabled="False" Click="OnReplaceAllClick" Background="{DynamicResource Paper}" />
+                    <TextBlock x:Name="ReplaceStatus" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" />
+                </WrapPanel>
+            </Grid>
+        </Border>
         <Border x:Name="CompositionNotice" DockPanel.Dock="Top" IsVisible="False" Background="{DynamicResource Panel}"
                 BorderBrush="{DynamicResource Accent}" BorderThickness="4,0,0,0" Padding="14,8">
             <DockPanel>
@@ -118,7 +260,22 @@
                 </StackPanel>
             </DockPanel>
         </Border>
+        <Border x:Name="OutlinePane" DockPanel.Dock="Left" IsVisible="False" Width="216" Padding="8,16" Background="{DynamicResource Panel}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="目次" FontWeight="SemiBold" Margin="8,0,0,8" />
+                <TextBlock x:Name="NoHeadings" DockPanel.Dock="Top" Text="見出しがありません" Margin="8,0" Foreground="{DynamicResource Muted}" IsVisible="False" />
+                <ListBox x:Name="Headings" Background="Transparent" KeyDown="OnHeadingKey" Tapped="OnHeadingTapped"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="目次">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="mac:HeadingItem">
+                            <TextBlock Text="{Binding Text}" Margin="{Binding Indent}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
         <Panel>
+            <Panel x:Name="DiagramHost" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
             <TextBlock x:Name="EmptyNotice" Text="新規作成（⌘N）か、開く（⌘O）で始められます" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" />
             <mac:ViewerPane x:Name="Viewer" IsVisible="False" />
             <mac:EditorPane x:Name="Editor" IsVisible="False" />

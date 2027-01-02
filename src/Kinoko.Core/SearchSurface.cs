@@ -1,17 +1,16 @@
 using System.Text.Json;
-using Kinoko.Core;
 
-namespace Kinoko.App;
+namespace Kinoko.Core;
 
 /// <summary>画面から読み取った検索対象と、検索を始める位置。</summary>
-internal sealed record SearchContent(Guid? Id, List<SearchSegment> Segments, int OriginSegment, int OriginOffset);
+public sealed record SearchContent(Guid? Id, List<SearchSegment> Segments, int OriginSegment, int OriginOffset);
 
-internal sealed record SearchRange(int Segment, int Start, int Length);
+public sealed record SearchRange(int Segment, int Start, int Length);
 
-internal sealed record SearchEdit(int Segment, int Start, int Length, string Text);
+public sealed record SearchEdit(int Segment, int Start, int Length, string Text);
 
 /// <summary>検索と目次の操作を受け付ける本文の画面。</summary>
-internal interface ISearchSurface
+public interface ISearchSurface
 {
     Task<SearchContent?> ReadSearchAsync();
 
@@ -24,7 +23,7 @@ internal interface ISearchSurface
     Task GoToLineAsync(int line);
 }
 
-internal static class SearchJson
+public static class SearchJson
 {
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
     public static string Write(object? value) => JsonSerializer.Serialize(value, Options);

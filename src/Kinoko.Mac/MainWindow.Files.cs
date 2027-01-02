@@ -28,6 +28,18 @@ public partial class MainWindow : IDocumentPrompts
         foreach (var path in paths) await OpenOrChooseAsync(path);
     });
 
+    public Task OpenHelpAsync() => OpenFilesAsync([HelpPath]);
+
+    // アプリの形にまとめた後は、文書をResourcesに置く。
+    private static string HelpPath
+    {
+        get
+        {
+            var bundled = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../Resources/help/help.md"));
+            return File.Exists(bundled) ? bundled : Path.Combine(AppContext.BaseDirectory, "help", "help.md");
+        }
+    }
+
     public Task SaveAsync() => SaveSelectedAsync(_workflow.SaveAsync);
     public Task SaveAsAsync() => SaveSelectedAsync(document => _workflow.SaveAsAsync(document));
 
@@ -59,6 +71,7 @@ public partial class MainWindow : IDocumentPrompts
         if (_shown == tab) _shown = null;
         if (Tabs.SelectedIndex < 0 && _model.Tabs.Count > 0) Tabs.SelectedIndex = Math.Min(index, _model.Tabs.Count - 1);
         await Editor.CloseAsync(tab);
+        await ForgetRecoveryAsync(tab.Document);
     }
 
     private async Task RunFileOperationAsync(Func<Task> operation)
@@ -89,7 +102,9 @@ public partial class MainWindow : IDocumentPrompts
     {
         if (SelectedTab is not { } tab) return;
         var path = tab.FilePath;
-        if (!await save(tab.Document) || tab.FilePath == path) return;
+        bool saved = await save(tab.Document);
+        if (!tab.IsDirty) await ForgetRecoveryAsync(tab.Document);
+        if (!saved || tab.FilePath == path) return;
         UpdateRecent(recent => recent.Add(tab.FilePath!));
         // 保存先が変わると、相対参照の画像を表示できる範囲も変わる。
         if (SelectedTab == tab) _ = RefreshAsync();
@@ -111,7 +126,7 @@ public partial class MainWindow : IDocumentPrompts
             {
                 Tabs.SelectedItem = opened;
                 Tabs.ScrollIntoView(opened);
-                UpdateRecent(recent => recent.Add(path));
+                Remember(path);
                 return true;
             }
             if (Path.GetExtension(path).ToLowerInvariant() is not (".md" or ".markdown"))
@@ -120,13 +135,19 @@ public partial class MainWindow : IDocumentPrompts
             var document = new Document(Path.GetFileName(path));
             document.Load(path, content);
             AddTab(new DocumentTab(document) { Mode = "閲覧" });
-            UpdateRecent(recent => recent.Add(path));
+            Remember(path);
             return true;
         }
         catch (Exception ex) when (DocumentWorkflow.IsFileError(ex))
         {
             return !await ((IDocumentPrompts)this).ReportOpenFailureAsync(path, DocumentWorkflow.Describe(ex));
         }
+    }
+
+    // 使い方はメニューからいつでも開けるため、履歴には残さない。
+    private void Remember(string path)
+    {
+        if (path != HelpPath) UpdateRecent(recent => recent.Add(path));
     }
 
     private async Task<string?> PickFileAsync()

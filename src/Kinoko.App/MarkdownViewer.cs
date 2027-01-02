@@ -52,31 +52,12 @@ internal sealed class MarkdownViewer : WebView2, ISearchSurface
     private Task<string> RunSearchAsync(string command) =>
         CoreWebView2.ExecuteScriptAsync($"(() => {{ {SearchScript} {command} }})()");
 
-    public async Task<SearchContent?> ReadSearchAsync() => SearchJson.Read<SearchContent>(await RunSearchAsync("""
-        const segments = collect()
-        const visible = segments.findIndex(segment => rangeIn(segment, 0, segment.text.length).getBoundingClientRect().bottom > 0)
-        return { segments: segments.map(({ text }) => ({ text, isProtected: false })), originSegment: Math.max(0, visible), originOffset: 0 }
-        """));
+    public async Task<SearchContent?> ReadSearchAsync() => SearchJson.Read<SearchContent>(await RunSearchAsync("return readPage()"));
 
-    public async Task<bool> MarkSearchAsync(IReadOnlyList<SearchRange> ranges, int index, bool scroll) => await RunSearchAsync($$"""
-        const segments = collect()
-        const found = {{SearchJson.Write(ranges)}}.map(({ segment, start, length }) =>
-          start + length <= segments[segment]?.text.length ? rangeIn(segments[segment], start, length) : null)
-        if (found.includes(null)) return false
-        paint(found, {{index}})
-        if ({{SearchJson.Write(scroll)}} && found[{{index}}]) reveal(found[{{index}}])
-        return true
-        """) == "true";
+    public async Task<bool> MarkSearchAsync(IReadOnlyList<SearchRange> ranges, int index, bool scroll) =>
+        await RunSearchAsync($"return markPage({SearchJson.Write(ranges)}, {index}, {SearchJson.Write(scroll)})") == "true";
 
-    public Task LeaveSearchAsync(SearchRange? range) => RunSearchAsync($$"""
-        const range = {{SearchJson.Write(range)}}
-        const segment = range && collect()[range.segment]
-        paint([], -1)
-        if (segment) {
-          getSelection().removeAllRanges()
-          getSelection().addRange(rangeIn(segment, range.start, range.length))
-        }
-        """);
+    public Task LeaveSearchAsync(SearchRange? range) => RunSearchAsync($"leavePage({SearchJson.Write(range)})");
 
     /// <summary>見ている行を保ったまま、表示中の文書の行間などを変える。</summary>
     public async Task SetSpacingAsync(DocumentSpacing spacing)

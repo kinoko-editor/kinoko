@@ -7,7 +7,13 @@
   }
   const post = data => { waiting.push(data); flush() }
   window.chrome = { webview: { postMessage: post, addEventListener(_, listener) { listeners.push(listener) } } }
-  window.kinokoHost = data => { for (const listener of listeners) listener({ data }) }
+  window.kinokoHost = data => {
+    // メニューは、リンクや画像の入力画面を開いている間も選べる。後ろの本文は変えず、表示を替えるときは入力をやめる。
+    const dialog = document.querySelector("dialog[open]")
+    if (dialog && (data.action === "release" || data.action === "show" && !data.rich)) dialog.close()
+    else if (dialog && !["show", "close", "imageResult"].includes(data.action)) return
+    for (const listener of listeners) listener({ data })
+  }
   // 改行のない文書に入れる改行。Mac版の新規文書はLFとする。
   window.kinokoNewLine = "\n"
 
