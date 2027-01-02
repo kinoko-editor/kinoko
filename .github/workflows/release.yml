@@ -1,0 +1,73 @@
+# 確認済みの配布用ZIPを、リリースの下書きに添付して公開する。Actionsの画面から手動で実行したときだけ動く。
+# 先に、タグと説明を入れたリリースの下書きを保存しておく。説明には、各ZIPのSHA-256を書いておく。
+name: リリースの公開
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版番号
+        required: true
+        default: 0.6.0
+      run_id:
+        description: ZIPを作って確認した実行の番号
+        required: true
+        default: '53306020792'
+      commit:
+        description: ZIPの元になったコミット（タグを付ける場所）
+        required: true
+        default: 1ffc0ed2039469eecbb0ff4fdf0c938941c7a276
+
+permissions: {}
+
+concurrency:
+  group: release
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      RUN_ID: ${{ inputs.run_id }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: 入力と下書きの確認
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $RUN_ID =~ ^[0-9]+$ && $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo '::error::入力の形式が違います。'; exit 1; }
+          [[ $(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .conclusion) == success ]] || { echo '::error::指定した実行は成功していません。'; exit 1; }
+          [[ $(gh api "repos/$GH_REPO/compare/$COMMIT...main" --jq .status) =~ ^(ahead|identical)$ ]] || { echo '::error::コミットがmainに含まれていません。'; exit 1; }
+          [[ $(gh release view "v$VERSION" --json isDraft --jq .isDraft) == true ]] || { echo '::error::公開前の下書きがありません。'; exit 1; }
+      - name: ZIPの取得
+        run: gh run download "$RUN_ID" --pattern "KinokoEditor-$VERSION-*" --dir files
+      - name: ZIPの照合
+        run: |
+          set -euo pipefail
+          mkdir assets
+          mv files/*/* assets/
+          cd assets
+          gh release view "v$VERSION" --json body --jq .body > ../body.md
+          for zip in "KinokoEditor-$VERSION-win-x64.zip" "KinokoEditor-$VERSION-mac-arm64.zip"; do
+            sha256sum -c "$zip.sha256"
+            hash=$(sha256sum "$zip" | cut -d ' ' -f 1)
+            # 下書きの説明に書いた値とも比べ、違うZIPを公開しない。
+            grep -F "$zip" ../body.md | grep -qF "$hash" || { echo "::error::$zip のSHA-256が、下書きの説明と違います。"; exit 1; }
+          done
+          [[ $(ls | wc -l) == 4 ]] || { echo '::error::ファイルの数が違います。'; exit 1; }
+      - name: 添付
+        run: gh release upload "v$VERSION" assets/* --clobber
+      - name: 公開
+        run: |
+          set -euo pipefail
+          if ! gh release edit "v$VERSION" --target "$COMMIT" --draft=false --latest; then
+            echo '::error::ZIPの添付は終わりましたが、公開できませんでした。リリースの編集画面で内容を確かめ、「Publish release」を押してください。'
+            exit 1
+          fi
+          [[ $(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha) == "$COMMIT" ]] || { echo '::error::公開しましたが、タグの場所が違います。'; exit 1; }
+          echo "v$VERSION を公開しました：https://github.com/$GH_REPO/releases/tag/v$VERSION" >> "$GITHUB_STEP_SUMMARY"
