@@ -304,13 +304,14 @@ public partial class MainWindow : Window
     }
 
     // 未保存の変更を含む現在の内容を、配色にかかわらず白背景で出力する。
-    private void PrintDocument(object sender, RoutedEventArgs e)
+    // 閲覧画面がキーを処理している間に開くと、印刷用の画面が応答を待ったまま止まるため、処理を抜けてから開く。
+    private void PrintDocument(object sender, RoutedEventArgs e) => Dispatcher.InvokeAsync(() =>
     {
-        if (_composing || Tabs.SelectedItem is not DocumentTab tab) return;
+        if (_composing || Tabs.SelectedItem is not DocumentTab tab || OwnedWindows.OfType<PrintDialog>().Any()) return;
         string source = tab.Source;
         var directory = Path.GetDirectoryName(tab.FilePath);
         new PrintDialog(this, tab.Document.Name, directory, layout => RenderAsync(source, directory, false, layout)).ShowDialog();
-    }
+    });
 
     // 大きな文書の受け渡しで使った文字列は、次の回収まで数十MB残り続ける。操作が落ち着いてから返す。
     private void ReleaseLargeText(DocumentTab tab)

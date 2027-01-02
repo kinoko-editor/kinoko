@@ -10,8 +10,9 @@ bundle="$output/Kinoko Editor.app"
 export AVALONIA_TELEMETRY_OPTOUT=1
 
 # 前回の発行物が混ざらないよう、毎回空の状態から作る。
-rm -rf $publish $bundle
-dotnet publish $app -p:PublishProfile=osx-arm64 --nologo
+rm -rf $publish $bundle $root/src/Kinoko.{Core,Markdown,Mac}/obj/Release
+# 共通部品にもデバッグ情報を付けず、作った人のフォルダー名が配布物に残らないようにする。
+dotnet publish $app -p:PublishProfile=osx-arm64 -p:DebugType=none --nologo
 version=$(dotnet msbuild $app -getProperty:Version)
 
 mkdir -p $bundle/Contents/{MacOS,Resources}
