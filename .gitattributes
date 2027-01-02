@@ -1,0 +1,2 @@
+# 照合値と改行を確かめる見本は、どのOSでも同じ内容で取り出す。
+tests/Kinoko.Markdown.Tests/Samples/* text eol=lf
